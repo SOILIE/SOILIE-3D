@@ -440,14 +440,15 @@ def verify_attempt_evidence(root, row, plan=None, *, client=None):
     return artifact
 
 
-def verify_completed(root, plan, platform_name, rows):
+def verify_completed(root, plan, platform_name, rows, *, client=None):
     require_platform(plan, platform_name)
     tasks = {task['id']: task for task in plan['requests'] if task['platform'] == platform_name}
     complete = set()
     for row in rows:
         if row['requestId'] not in tasks or row['request'] != tasks[row['requestId']]['request']:
             raise ValueError('Attempt ledger contains an unallocated request')
-        artifact = verify_attempt_evidence(root, row, plan)
+        artifact = (verify_attempt_evidence(root, row, plan) if client is None
+                    else verify_attempt_evidence(root, row, plan, client=client))
         if row['status'] != 'complete':
             continue
         validate_artifact(artifact, tasks[row['requestId']], plan)
@@ -646,7 +647,7 @@ def verify_lambda(config, session):
         raise ValueError('Lambda image, memory, watchdog, storage, architecture or concurrency differs')
 
 
-def finish_cloud(root, plan, attempt):
+def finish_cloud(root, plan, attempt, *, client=None):
     folder = root / attempt['directory']
     seed = str(attempt['request']['seed'])
     identity = saved_invocation_identity(root, plan, attempt)
@@ -683,7 +684,7 @@ def finish_cloud(root, plan, attempt):
     attempt.update(status=row['status'], billedSeconds=billed, costUSD=cost,
                    artifact=path.relative_to(root).as_posix(), sha256=raw_sha,
                    key=receipt['response']['key'], receipt=(folder / (seed + '-receipt.json')).relative_to(root).as_posix())
-    archive_attempt(root, attempt, plan)
+    archive_attempt(root, attempt, plan, client=client)
 
 
 def cloud_run(args, plan):
@@ -702,13 +703,13 @@ def cloud_run(args, plan):
         raise ValueError('Reconcile uncertain invocations in the cumulative budget before dispatch')
     rows = [row for row in budget['attempts']
             if row['planSha256'] == plan['planSha256'] and row.get('role') != 'parity']
-    verify_completed(args.root, plan, 'lambda', rows)
-    tasks = pending_tasks(plan, 'lambda', rows, args.retry_request)
     session = boto3.Session(profile_name=config['profile'], region_name=config['region'])
     verify_lambda(config, session)
     clients = {'lambda': session.client('lambda', config=Config(read_timeout=930, connect_timeout=15,
                          max_pool_connections=16, retries={'total_max_attempts': 1})),
                's3': session.client('s3', config=Config(max_pool_connections=16))}
+    verify_completed(args.root, plan, 'lambda', rows, client=clients['s3'])
+    tasks = pending_tasks(plan, 'lambda', rows, args.retry_request)
     path = Path(config['budgetRoot']) / 'budget.json'
     reserve = invocation_cost(915, config['rateCard'])
     stopping = False
@@ -748,7 +749,7 @@ def cloud_run(args, plan):
                     except Exception as error:
                         attempt['dispatchError'] = str(error)
                     try:
-                        finish_cloud(args.root, plan, attempt)
+                        finish_cloud(args.root, plan, attempt, client=clients['s3'])
                     except Exception as error:
                         attempt.update(status='unknown', error=str(error))
                     attempt['finishedAt'] = datetime.now(UTC).isoformat()

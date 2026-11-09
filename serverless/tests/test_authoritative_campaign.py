@@ -152,6 +152,35 @@ class AuthoritativeCampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'evidence changed'):
             verify_completed(self.root, plan, 'local', [attempt])
 
+    def test_completed_verification_reuses_client_and_preserves_evidence_gates(self):
+        plan = self.plan()
+        tasks = [task for task in plan['requests'] if task['platform'] == 'lambda'][:2]
+        attempts = []
+        for task in tasks:
+            attempt = next_attempt(self.root, plan, task, [])
+            path = self.root / attempt['directory'] / 'scene.json'
+            path.write_text(json.dumps(self.artifact(task)))
+            attempt.update(status='complete', artifact=path.relative_to(self.root).as_posix(),
+                           sha256=file_digest(path))
+            attempts.append(attempt)
+        client = object()
+        from serverless.cloud_benchmark import authoritative
+        with patch.object(authoritative, 'verify_attempt_evidence',
+                          wraps=authoritative.verify_attempt_evidence) as verify:
+            self.assertEqual({task['id'] for task in tasks},
+                             verify_completed(self.root, plan, 'lambda', attempts, client=client))
+            self.assertEqual(2, verify.call_count)
+            self.assertTrue(all(call.kwargs['client'] is client for call in verify.call_args_list))
+        invalid = {**attempts[0], 'requestId': 'unallocated'}
+        with self.assertRaisesRegex(ValueError, 'unallocated'):
+            verify_completed(self.root, plan, 'lambda', [invalid], client=client)
+        (self.root / attempts[0]['artifact']).write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+            verify_completed(self.root, plan, 'lambda', attempts, client=client)
+        (self.root / attempts[0]['artifact']).unlink()
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            verify_completed(self.root, plan, 'lambda', attempts, client=client)
+
     def test_requested_count_is_distinct_from_normalized_geometry_count(self):
         plan = self.plan()
         task = plan['requests'][0]
@@ -184,6 +213,26 @@ class AuthoritativeCampaignTests(unittest.TestCase):
         finish_cloud(self.root, plan, attempt)
         self.assertEqual('failed', attempt['status'])
         self.assertEqual(30, attempt['billedSeconds'])
+
+    def test_finish_cloud_forwards_shared_archive_client_and_defaults_to_none(self):
+        plan = self.plan()
+        task = next(row for row in plan['requests'] if row['platform'] == 'lambda')
+        attempt = next_attempt(self.root, plan, task, [])
+        folder = self.root / attempt['directory']
+        seed = str(task['request']['seed'])
+        artifact = folder / (seed + '.json')
+        artifact.write_text(json.dumps(self.artifact(task)))
+        receipt = {'request': {key: task['request'][key] for key in ('seed', 'objectCount', 'roomType')},
+                   'billedSeconds': 30, 'response': {'sha256': file_digest(artifact), 'key': 's3'},
+                   'functionError': None}
+        (folder / (seed + '-receipt.json')).write_text(json.dumps(receipt))
+        client = object()
+        with patch('serverless.cloud_benchmark.authoritative.archive_attempt') as archive:
+            finish_cloud(self.root, plan, attempt, client=client)
+            archive.assert_called_once_with(self.root, attempt, plan, client=client)
+            archive.reset_mock()
+            finish_cloud(self.root, plan, attempt)
+            archive.assert_called_once_with(self.root, attempt, plan, client=None)
 
     def test_plan_checksum_and_fixed_schedule_reject_tampering_even_if_rehashed(self):
         plan = self.plan()
