@@ -248,6 +248,9 @@ def load_plan(root, verify_runtime=True):
     if plan.get('kind') == 'lambda-continuation-v1':
         from serverless.cloud_benchmark.continuation import validate
         return validate(plan, root, verify_runtime=verify_runtime, metadata_only=not verify_runtime)
+    if plan.get('kind') == 'lambda-repair-continuation-v1':
+        from serverless.cloud_benchmark.repair_continuation import validate
+        return validate(plan, root, verify_runtime=verify_runtime, metadata_only=not verify_runtime)
     platforms = plan_platforms(plan)
     if plan['requests'] != allocation(plan['maxObjectCount'], plan['phase'], platforms):
         raise ValueError('Frozen requests differ from the fixed allocation')
@@ -460,6 +463,9 @@ def verify_completed(root, plan, platform_name, rows, *, client=None):
 
 def pending_tasks(plan, platform_name, rows, retry_ids=()):
     require_platform(plan, platform_name)
+    if plan.get('kind') == 'lambda-repair-continuation-v1':
+        from serverless.cloud_benchmark.repair_continuation import pending
+        return pending(plan, rows, retry_ids)
     if (plan_platforms(plan) == ('local',) or plan.get('kind') == 'lambda-continuation-v1') and retry_ids:
         raise ValueError('The local-only or continuation cohort never retries or replaces an original attempt')
     if any(row['status'] in UNCERTAIN for row in rows):
@@ -479,6 +485,9 @@ def spent(budget):
 
 def campaign_status(root, plan=None):
     plan = plan or load_plan(root, verify_runtime=False)
+    if plan.get('kind') == 'lambda-repair-continuation-v1':
+        from serverless.cloud_benchmark.repair_continuation import status
+        return status(root, plan)
     platforms = plan_platforms(plan)
     counts = Counter()
     failures = unknown = attempts = 0
@@ -689,7 +698,7 @@ def finish_cloud(root, plan, attempt, *, client=None):
 
 def cloud_run(args, plan):
     require_platform(plan, 'lambda')
-    if plan.get('kind') == 'lambda-continuation-v1':
+    if plan.get('kind') in ('lambda-continuation-v1', 'lambda-repair-continuation-v1'):
         if load_plan(args.root) != plan:
             raise ValueError('Continuation plan differs from its fully verified frozen plan')
     import boto3
@@ -726,7 +735,11 @@ def cloud_run(args, plan):
     try:
         with ThreadPoolExecutor(max_workers=16) as pool:
             while tasks or active:
-                while (tasks and len(active) < 16 and not stopping and not (args.root / 'STOP').exists()
+                # Isolate the explicitly repaired request before opening the remaining pool.
+                first_repair = (plan.get('kind') == 'lambda-repair-continuation-v1'
+                                and not any(row['requestId'] == 'lambda-bedroom-2150'
+                                            and row['status'] == 'complete' for row in rows))
+                while (tasks and len(active) < (1 if first_repair else 16) and not stopping and not (args.root / 'STOP').exists()
                        and spent(budget) + reserve <= 25
                        and (not args.max_new_calls or dispatched < args.max_new_calls)):
                     task = tasks.pop(0)
@@ -1035,6 +1048,9 @@ def export_evidence(root, plan, output):
     if plan.get('kind') == 'lambda-continuation-v1':
         from serverless.cloud_benchmark.continuation import export_evidence as export_continuation
         return export_continuation(root, plan, output)
+    if plan.get('kind') == 'lambda-repair-continuation-v1':
+        from serverless.cloud_benchmark.repair_continuation import export_evidence as export_repair
+        return export_repair(root, plan, output)
     if plan['phase'] != 'authoritative':
         raise ValueError('Development pilot evidence cannot be released as the authoritative cohort')
     status = campaign_status(root, plan)
@@ -1129,7 +1145,7 @@ def main():
     # dispatch. The initial read only selects that lock; avoid downloading the
     # entire parent cohort twice for one command.
     continuation_dispatch = (args.command == 'run' and args.platform == 'lambda'
-                             and read(args.root / 'plan.json').get('kind') == 'lambda-continuation-v1')
+                             and read(args.root / 'plan.json').get('kind') in ('lambda-continuation-v1', 'lambda-repair-continuation-v1'))
     plan = load_plan(args.root, verify_runtime=args.command != 'status' and not continuation_dispatch)
     if args.command == 'status':
         status = campaign_status(args.root, plan)

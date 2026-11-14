@@ -17,7 +17,8 @@ BASELINE = {
 # Identity pins for the generation core at authored commit 91bf332 and the local
 # cohort at 2f2db1c, plus b109f59's human-authored terminal input fixes. The menu
 # is not part of benchmark execution. These checks detect source drift; the
-# behavioral tests establish correctness separately.
+# behavioral tests establish correctness separately. The support-contact pin
+# includes the independently reviewed performance repair at commit 827c2f9.
 REVIEWED_MAINTENANCE = {
     "requirements.txt": "ee98c11e16e13a7e5672b53c48772c49d94d8bfb6cf8d98a382c3c25c3418dd2",
     "imagine.py": "87ecad6fdfc78630d0c486b5f7c60b250d3ef6fdf27f57011b6e97204ef453bf",
@@ -29,7 +30,7 @@ REVIEWED_MAINTENANCE = {
     "modules/render.py": "361430a0520182981f3bdcd29e815710188444cde7ca6221336e2bc51cfca929",
     "modules/source_geometry.py": "f3e95aae25e83574a8a5c565d98c551a3eba3fbffc6a23f27893f61cb403aba8",
     # Mounted window assemblies remain fixed, but cannot support furniture.
-    "modules/support_settlement.py": "cd14f0573c0dd41592757c8375b16cb21b4e7c074b9e4cfd8d3d22160ad5e65b",
+    "modules/support_settlement.py": "446489f8489ce97e4e5129bdf967b3b6813dbc25c491d079b0757920ee432f01",
     "modules/working_combo_schema.py": "d8e36880d317a0c0589f6700e1a5f8a7212c1bdb676b4170cbf222a11ad9cdb5",
     "modules/working_combos.py": "1b6598cd7efa2d59651b4a5e5e1c3acd92f0ef0ee63f2d09c1e4d8933b4a1510",
 }
