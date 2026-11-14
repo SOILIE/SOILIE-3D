@@ -5,7 +5,7 @@ from copy import deepcopy
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from serverless.cloud_benchmark import authoritative as a
 from serverless.cloud_benchmark import repair_continuation as r
@@ -89,6 +89,42 @@ class RepairScopeTests(unittest.TestCase):
                         dict(budget, attempts=[{'status':'complete', 'costUSD':2, 'reservedUSD':1}]),
                         dict(budget, attempts=budget['attempts'] + [{'status':'unknown', 'reservedUSD':1}])):
             with self.assertRaises(ValueError): r.validate_budget_prefix(plan, changed)
+
+
+class RepairPlatformIntegrationTests(unittest.TestCase):
+    def test_only_declared_lambda_kinds_pass_real_platform_guard(self):
+        for kind in ('lambda-continuation-v1', r.KIND, 'lambda-repair-parity-v1'):
+            plan = {'kind':kind, 'platforms':['lambda']}
+            with self.subTest(kind=kind):
+                self.assertEqual(('lambda',), a.plan_platforms(plan))
+                a.require_platform(plan, 'lambda')
+                with self.assertRaises(ValueError): a.require_platform(plan, 'local')
+        for plan in ({'platforms':['lambda']}, {'kind':'unrecognized', 'platforms':['lambda']},
+                     {'kind':r.KIND, 'platforms':['local', 'lambda']}):
+            if plan.get('kind') == r.KIND:
+                self.assertEqual(('local', 'lambda'), a.plan_platforms(plan))
+            else:
+                with self.assertRaises(ValueError): a.plan_platforms(plan)
+
+    def test_cloud_run_uses_real_platform_guard_and_schedules_only_successor(self):
+        task = {'id':r.FAILED_REQUEST, 'platform':'lambda',
+                'request':{'seed':r.FAILED_SEED, 'roomType':'bedroom', 'objectCount':5}}
+        plan = {'kind':r.KIND, 'platforms':['lambda'], 'planSha256':'child', 'requests':[task],
+                'configuration':{'profile':'test', 'region':'test', 'function':'f:4', 'bucket':'bucket',
+                                 'budgetRoot':'budget', 'rateCard':{}}}
+        budget = {'attempts':[], 'sessions':[], 'budgetUSD':25.0}
+        args = SimpleNamespace(root=Path('repair-root'), retry_request=[], max_new_calls=0)
+        session = Mock()
+        with patch.object(a, 'load_plan', return_value=plan), patch.object(a, 'budget_document', return_value=budget), \
+             patch('boto3.Session', return_value=session), patch.object(a, 'verify_lambda'), \
+             patch.object(a, 'verify_completed'), patch.object(a, 'write_json'), \
+             patch.object(a, 'invocation_cost', return_value=26), patch.object(a, 'campaign_status', return_value={}), \
+             patch('signal.signal'):
+            # The budget limit stops before any invocation, after the real
+            # platform guard and repair pending selection have both run.
+            with self.assertRaisesRegex(RuntimeError, 'paused'): a.cloud_run(args, plan)
+        self.assertEqual([], budget['attempts'])
+        self.assertEqual(0, budget['sessions'][0]['dispatchedCalls'])
 
 
 class RepairGateTests(unittest.TestCase):

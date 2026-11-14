@@ -1,9 +1,11 @@
 from copy import deepcopy
+from contextlib import ExitStack
+from types import SimpleNamespace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from serverless.cloud_benchmark import authoritative as a
 from serverless.cloud_benchmark import repair_parity as p
@@ -143,6 +145,67 @@ class RepairParityTests(unittest.TestCase):
         with patch.object(p.repair, 'repair_scope', side_effect=ValueError('invalid campaign scope')):
             with self.assertRaisesRegex(ValueError, 'invalid campaign scope'):
                 p.parity_plan(self.parent, self.parent_attempts, self.config, self.parent_root, 'bridge')
+
+    def producer_fixture(self, unknown=False):
+        budget_root = self.base / 'budget'
+        budget_root.mkdir()
+        rate_card = {'computeGBSecondUSD': 0.0000166667, 'ephemeralGBSecondUSD': 0.000000034,
+                     'requestUSD': 0.0000002}
+        self.parent['planSha256'] = p.PARENT_SHA256
+        self.parent['configuration'] = {'budgetRoot': str(budget_root), 'budgetUSD': 25.0,
+            'rateCard': rate_card, 'region': 'ca-central-1', 'profile': 'test', 'bucket': 'test-bucket'}
+        rows = deepcopy(self.parent_attempts)
+        for row in rows:
+            row.update(planSha256=p.PARENT_SHA256, reservedUSD=0.0, costUSD=0.0)
+        if unknown:
+            rows[0]['status'] = 'unknown'
+        a.write_json(budget_root / 'budget.json', {'schemaVersion': 1, 'budgetUSD': 25.0,
+                     'rateCard': rate_card, 'region': 'ca-central-1', 'attempts': rows})
+        bridge = self.base / 'bridge.json'
+        a.write_json(bridge, {'fixture': True})
+        args = SimpleNamespace(root=self.base / 'actual-parity', parent=self.parent_root,
+            budget_root=budget_root, runtime=self.base / 'runtime', provenance=self.base / 'provenance',
+            blender=self.base / 'blender', function='benchmark:4', image='example@sha256:abc',
+            bridge=bridge, unit=self.base / 'unit', blender_gate=self.base / 'blender-gate')
+        return args
+
+    def test_producer_real_budget_boundary_rejects_unknown_before_cloud(self):
+        args = self.producer_fixture(unknown=True)
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(a, 'load_plan', return_value=self.parent))
+            stack.enter_context(patch.object(a, 'runtime_snapshot', return_value=self.snapshot))
+            stack.enter_context(patch.object(p.repair, 'validate_gates'))
+            session = stack.enter_context(patch('boto3.Session'))
+            with self.assertRaisesRegex(ValueError, 'uncertain'):
+                p.produce(args)
+            session.assert_not_called()
+        self.assertFalse(args.root.exists())
+
+    def test_producer_dispatch_and_resume_use_real_budget_ledger(self):
+        args = self.producer_fixture()
+        def finish(root, plan, attempt, **kwargs):
+            attempt.update(status='complete', sha256='test-artifact', costUSD=0.0001)
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(a, 'load_plan', return_value=self.parent))
+            stack.enter_context(patch.object(a, 'runtime_snapshot', return_value=self.snapshot))
+            stack.enter_context(patch.object(p.repair, 'validate_gates'))
+            stack.enter_context(patch.object(p, '_client'))
+            stack.enter_context(patch.object(a, 'verify_attempt_evidence', return_value={}))
+            stack.enter_context(patch.object(a, 'validate_artifact'))
+            stack.enter_context(patch.object(a, 'verify_lambda'))
+            stack.enter_context(patch.object(a, 'finish_cloud', side_effect=finish))
+            stack.enter_context(patch.object(a, 'saved_invocation_identity', return_value={'awsRequestId': 'mock'}))
+            stack.enter_context(patch.object(p, 'verify_attempt', return_value=0.0))
+            stack.enter_context(patch.object(p, 'verify_parity', return_value=True))
+            stack.enter_context(patch('boto3.Session', return_value=MagicMock()))
+            invoke = stack.enter_context(patch('serverless.cloud_benchmark.pilot.invoke_and_download'))
+            first = p.produce(args)
+            self.assertEqual(invoke.call_count, 12)
+            second = p.produce(args)
+            self.assertEqual(invoke.call_count, 12)
+            self.assertEqual(first, second)
+        budget = a.read(args.budget_root / 'budget.json')
+        self.assertEqual(len([row for row in budget['attempts'] if row.get('role') == 'parity']), 12)
 
     def test_selection_uses_first_completed_request_per_cell(self):
         first = self.parent['requests'][0]

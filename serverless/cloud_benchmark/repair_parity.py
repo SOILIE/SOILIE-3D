@@ -186,7 +186,7 @@ def produce(args):
         budget_path = budget_root / 'budget.json'
         if not budget_path.is_file():
             raise ValueError('Original budget ledger is missing')
-        budget = a.budget_document({'platforms': ['lambda'], 'configuration': config})
+        budget = a.budget_document({'kind': KIND, 'platforms': ['lambda'], 'configuration': config})
         if any(row.get('status') in a.UNCERTAIN for row in budget['attempts']) or a.spent(budget) > 25:
             raise ValueError('Budget contains uncertain work or exceeds its original cap')
         rows = parent_rows(parent, budget)

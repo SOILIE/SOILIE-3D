@@ -58,7 +58,8 @@ def selected_platforms(values):
 def plan_platforms(plan):
     # Existing frozen mixed plans remain readable; every new freeze declares
     # its scope rather than silently changing a 10,000-room completion target.
-    if plan.get('kind') == 'lambda-continuation-v1' and plan.get('platforms') == ['lambda']:
+    if (plan.get('kind') in ('lambda-continuation-v1', 'lambda-repair-continuation-v1',
+                              'lambda-repair-parity-v1') and plan.get('platforms') == ['lambda']):
         return ('lambda',)
     return selected_platforms(plan.get('platforms', PLATFORMS))
 
