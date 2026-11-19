@@ -14,6 +14,7 @@ import time
 from serverless.cloud_benchmark.staged_pilot import digest, load_frozen, read, write_new
 from serverless.cloud_benchmark.run_staged_pilot import preflight, run_one
 from serverless.cloud_benchmark.full_review import results
+from serverless.cloud_benchmark.review_provider import require_runner_provider
 
 DIMENSIONS = {
     'relationships': 'Object relationships',
@@ -113,6 +114,8 @@ def run(root, executable, workers=3, resume_note=None):
     if workers not in range(1, 6):
         raise ValueError('Use one to five independent workers')
     root = Path(root).resolve()
+    protocol = load_frozen(root)
+    require_runner_provider(protocol, 'codex')
     lock = root / 'collection.lock'
     with lock.open('x') as stream:
         stream.write(str(os.getpid()))
@@ -122,7 +125,6 @@ def run(root, executable, workers=3, resume_note=None):
              'dimensions': []}
     try:
         progress(root, state)
-        protocol = load_frozen(root)
         report = results(root)
         remaining = set(report['remainingAssignmentIds'])
         state.update(completed=report['responses'], expected=report['expected'],
@@ -140,7 +142,7 @@ def run(root, executable, workers=3, resume_note=None):
                   'sourceCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=code_root,text=True).strip(),
                   'codeSha256': {str(p.relative_to(code_root)).replace('\\','/'):digest(p.read_bytes()) for p in
                       [Path(__file__), Path(__file__).with_name('run_staged_pilot.py'), Path(__file__).with_name('staged_pilot.py'),
-                       Path(__file__).with_name('full_review.py')]}}
+                       Path(__file__).with_name('full_review.py'), Path(__file__).with_name('review_provider.py')]}}
         validate_launch(root, launch, resume_note)
         write_new(root / 'collector-sessions' / (str(os.getpid()) + '-' + str(time.time_ns()) + '.json'),
                   {'launch': launch, 'workers': workers, 'startedAt': state['startedAt'],

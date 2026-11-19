@@ -14,6 +14,7 @@ import threading
 import time
 
 from serverless.cloud_benchmark.staged_pilot import (digest, load_frozen, read, record, results, write_new, delivery_prompt)
+from serverless.cloud_benchmark.review_provider import require_runner_provider
 
 
 def verify_panel_pixels(image, panel, x):
@@ -94,6 +95,8 @@ def preflight(root):
 
 
 def command(executable, workspace, reviewer):
+    if reviewer.get('provider', 'codex') != 'codex':
+        raise ValueError('ChatGPT campaign cannot execute through Codex')
     return [executable, 'exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check',
             '-C', str(workspace), '--model', reviewer['model'], '-c', 'model_reasoning_effort=' + reviewer['reasoningEffort'],
             '-c', 'project_doc_max_bytes=0', '-c', 'web_search=disabled', '-c', 'features.memories=false',
@@ -118,6 +121,7 @@ def parse_events(raw):
 
 
 def run_one(root, protocol, row, executable, stop):
+    require_runner_provider(protocol, 'codex')
     if stop.is_set():
         return None
     root = Path(root)
@@ -171,8 +175,9 @@ def run(root, executable, workers=3, limit=None):
     root = Path(root).resolve()
     if workers not in (1, 2, 3):
         raise ValueError('Use one to three independent workers')
-    preflight(root)
     protocol = load_frozen(root)
+    require_runner_provider(protocol, 'codex')
+    preflight(root)
     summary = results(root)
     pending = set(summary['remainingAssignmentIds'])
     rows = [row for row in protocol['assignments'] if row['assignmentId'] in pending]
@@ -206,8 +211,9 @@ def recover_completed(root):
     never replaces an existing response or asks for a new answer to that case.
     """
     root = Path(root).resolve()
-    preflight(root)
     protocol = load_frozen(root)
+    require_runner_provider(protocol, 'codex')
+    preflight(root)
     pending = set(results(root)['remainingAssignmentIds'])
     recovered = 0
     for row in protocol['assignments']:

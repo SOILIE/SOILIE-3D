@@ -19,6 +19,11 @@ from serverless.study import structured_rubric as v2
 from serverless.study import functional_rubric_v3 as rubric
 from serverless.study import functional_rubric_v4 as inventory_rubric
 
+from serverless.cloud_benchmark.review_provider import (
+    apply_review_config, select_review_config, validate_review_config, execution_artifact_audit,
+    validate_execution_artifacts,
+)
+
 SEED = 'functional-use-v3-full-counterbalanced'
 
 
@@ -48,7 +53,9 @@ def make_assignments(cases):
     return sorted(rows, key=lambda r: digest([SEED, 'delivery-order', r['assignmentId']]))
 
 
-def prepare(source, output, catalog=None, expected_counts=None):
+def prepare(source, output, catalog=None, expected_counts=None, review_config=None):
+    if review_config is not None:
+        validate_review_config(review_config)
     source, output = Path(source).resolve(), Path(output).resolve()
     if output.exists():
         raise ValueError('A full campaign must use a new immutable directory')
@@ -133,6 +140,7 @@ def prepare(source, output, catalog=None, expected_counts=None):
             'rule': 'A/A or A/tie -> A; B/B or B/tie -> B; tie/tie -> tie; A/B -> disagreement.',
             'reportSubtypes': ['win_win','win_tie'],
             'interpretation': 'Directional support, not calibrated confidence or accuracy. Preserve exact agreement and disagreements; neither ties nor reversals are discarded.'}}
+    apply_review_config(manifest, review_config)
     for row in rows:
         row['evidence'] = {side: deepcopy(evidence_cache[row[side + 'Source']][row['profile']]) for side in ('left','right')}
         row['evidence']['requiredObservations'] = [{'side': side, 'objects': list(ids)}
@@ -162,6 +170,7 @@ def results(root):
     reviewers = {r['reviewerId']: r for r in protocol['reviewers']}
     packets = read(root / 'packets/index.json')
     answers, threads = {}, set()
+    execution_audit = None
     for path in (root / 'responses').glob('*.json'):
         row = read(path)
         key = row['assignmentId']
@@ -169,6 +178,11 @@ def results(root):
             raise ValueError('Unknown or altered response assignment')
         validate_answer({k: row[k] for k in protocol['outputSchema']['required']}, protocol['rubricVersion'], row['evidence'], row['profile'])
         validate_receipt(row['receipt'], protocol, reviewers[row['reviewerId']], packets[key], row)
+        if execution_audit is None:
+            execution_audit = execution_artifact_audit(root, protocol, packets)
+        validate_execution_artifacts(root, protocol, row, reviewers[row['reviewerId']], packets[key],
+                                     row['receipt'], {k: row[k] for k in protocol['outputSchema']['required']},
+                                     audit=execution_audit)
         thread = row['receipt']['threadId']
         if thread in threads:
             raise ValueError('Judgment context was reused')
@@ -210,6 +224,12 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--catalog', type=Path, help='Explicit audited expanded catalog for a new inventory review')
+    parser.add_argument("--provider", choices=("chatgpt",), help="Explicit provider for a new campaign only")
+    parser.add_argument("--model", help="Requested family: GPT-6 Astra (backend alias is not inferred)")
+    parser.add_argument("--effort", help="Explicit reasoning effort for a new campaign only")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.source, args.root, catalog=read(args.catalog) if args.catalog else None)
+    config = select_review_config(args.provider, args.model, args.effort)
+    if config is not None and not args.prepare:
+        parser.error("Model selection is allowed only while preparing a new campaign")
+    print(json.dumps(prepare(args.source, args.root, catalog=read(args.catalog) if args.catalog else None, review_config=config)
                      if args.prepare else results(args.root)))

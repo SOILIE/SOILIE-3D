@@ -14,6 +14,10 @@ import tempfile
 
 from serverless.study.clarified_rubric import VERSION, PROFILES, prompt
 from serverless.study.store import SQLiteStudyStore
+from serverless.cloud_benchmark.review_provider import (
+    apply_review_config, select_review_config, validate_protocol_execution, validate_execution_receipt,
+    execution_artifact_audit, validate_execution_artifacts,
+)
 
 SEED = "functional-use-v1-pilot-20260926"
 MODEL = "gpt-5.6-sol"
@@ -100,7 +104,10 @@ def assignments(selected, reviewer, profile, version=VERSION, seed=SEED):
     return sorted(result, key=lambda row: digest([seed, "order", row["assignmentId"]]))
 
 
-def prepare(source, output, version=VERSION, previous=None):
+def prepare(source, output, version=VERSION, previous=None, review_config=None):
+    if review_config is not None:
+        from serverless.cloud_benchmark.review_provider import validate_review_config
+        validate_review_config(review_config)
     from serverless.study import structured_rubric as v2
     if version not in (VERSION, v2.VERSION):
         raise ValueError('Unknown pilot rubric version')
@@ -221,6 +228,7 @@ def prepare(source, output, version=VERSION, previous=None):
                 "expectedMainJudgements": 256, "expectedControls": 64, "model": MODEL, "reasoningEffort": EFFORT,
                 "outputSchema": v2.schema(SCHEMA) if structured else SCHEMA, "retainedRoomFunctionSha256": digest(retained),
                 "releaseEligible": False, "fullCampaignAuthorized": False}
+    apply_review_config(manifest, review_config)
     if structured:
         from serverless.benchmark.numbered_evidence import task_evidence
         manifest.update(stimulusVersion=v2.STIMULUS_VERSION, sceneProvenance=scene_provenance,
@@ -259,6 +267,7 @@ def load_frozen(root):
         raise ValueError("Frozen protocol changed")
     if digest(read(root / "private/retained-room-function.json")) != protocol["retainedRoomFunctionSha256"]:
         raise ValueError("Retained responses changed")
+    validate_protocol_execution(protocol)
     return protocol
 
 
@@ -280,6 +289,7 @@ def validate_answer(answer, version=VERSION, evidence=None, profile=None):
 
 
 def validate_receipt(receipt, protocol, reviewer, packet, assignment=None):
+    validate_execution_receipt(receipt, protocol)
     if (receipt["model"] != protocol["model"] or receipt["reasoningEffort"] != protocol["reasoningEffort"]
             or receipt["promptHash"] != reviewer["promptHash"] or receipt["systemPromptHash"] != reviewer["systemPromptHash"]
             or receipt["imageSha256"] != packet["imageSha256"] or receipt.get("isolatedContext") is not True
@@ -299,6 +309,7 @@ def record(root, assignment_id, answer, receipt):
     validate_answer(answer, version, assignment.get('evidence'), assignment['profile'])
     packet = read(Path(root) / "packets/index.json")[assignment_id]
     validate_receipt(receipt, protocol, reviewer, packet, assignment)
+    validate_execution_artifacts(root, protocol, assignment, reviewer, packet, receipt, answer)
     path = Path(root) / "responses" / (assignment_id + ".json")
     write_new(path, {**assignment, **answer, "rubricVersion": version, "promptHash": reviewer["promptHash"], "receipt": receipt})
 
@@ -311,6 +322,7 @@ def results(root):
     reviewers = {row['reviewerId']: row for row in protocol['reviewers']}
     packets = read(Path(root) / 'packets/index.json') if (Path(root) / 'packets/index.json').exists() else {}
     answers, threads = {}, set()
+    execution_audit = None
     for path in sorted((Path(root) / "responses").glob("*.json")):
         row = read(path)
         key = row["assignmentId"]
@@ -318,6 +330,10 @@ def results(root):
             raise ValueError("Unknown, duplicate or changed response assignment")
         validate_answer({field: row[field] for field in fields}, version, row.get('evidence'), row['profile'])
         validate_receipt(row['receipt'], protocol, reviewers[row['reviewerId']], packets[key], row)
+        if execution_audit is None:
+            execution_audit = execution_artifact_audit(root, protocol, packets)
+        validate_execution_artifacts(root, protocol, row, reviewers[row['reviewerId']], packets[key],
+                                     row['receipt'], {field: row[field] for field in fields}, audit=execution_audit)
         if row['promptHash'] != reviewers[row['reviewerId']]['promptHash'] or row['rubricVersion'] != version:
             raise ValueError('Saved prompt provenance changed')
         if row['receipt'].get('runner') == 'codex exec --ephemeral':
@@ -505,9 +521,15 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     parser.add_argument('--version', choices=(VERSION, 'functional-use-v2'), default=VERSION)
     parser.add_argument('--previous', type=Path)
+    parser.add_argument("--provider", choices=("chatgpt",), help="Explicit provider for a new campaign only")
+    parser.add_argument("--model", help="Requested family: GPT-6 Astra (backend alias is not inferred)")
+    parser.add_argument("--effort", help="Explicit reasoning effort for a new campaign only")
     args = parser.parse_args()
+    config = select_review_config(args.provider, args.model, args.effort)
+    if config is not None and args.action != "prepare":
+        parser.error("Model selection is allowed only while preparing a new campaign")
     if args.action == "prepare":
-        result = prepare(args.source, args.root, args.version, args.previous)
+        result = prepare(args.source, args.root, args.version, args.previous, review_config=config)
         print(json.dumps({"pairs": len(result["selectedPairs"]), "assignments": len(result["assignments"])}))
     elif args.action == 'checkpoint':
         if not args.output:
