@@ -9,6 +9,19 @@ Parameters:
   VisitorHmacSecret:
     Type: String
     NoEcho: true
+  OutputStorageProvider:
+    Type: String
+    Default: s3
+    AllowedValues: [s3, r2]
+  OutputR2Bucket:
+    Type: String
+    Default: ""
+  OutputR2Endpoint:
+    Type: String
+    Default: ""
+  OutputR2SecretArn:
+    Type: String
+    Default: ""
   ModelVersion:
     Type: String
     Default: 4.0.4
@@ -21,6 +34,9 @@ Parameters:
   ImplementationChannel:
     Type: String
     Default: main
+
+Conditions:
+  UseR2Output: !Equals [!Ref OutputStorageProvider, r2]
 
 Resources:
   JobTable:
@@ -136,6 +152,12 @@ Resources:
               - Effect: Allow
                 Action: cloudfront:CreateInvalidation
                 Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/E233HJHDZKRH4
+              - !If
+                - UseR2Output
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref OutputR2SecretArn
+                - !Ref AWS::NoValue
 
   RendererRole:
     Type: AWS::IAM::Role
@@ -170,6 +192,12 @@ Resources:
                   - sqs:DeleteMessage
                   - sqs:GetQueueAttributes
                 Resource: !GetAtt GenerationQueue.Arn
+              - !If
+                - UseR2Output
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref OutputR2SecretArn
+                - !Ref AWS::NoValue
 
   ApiFunction:
     Type: AWS::Lambda::Function
@@ -190,6 +218,10 @@ Resources:
           VISITOR_HMAC_SECRET: !Ref VisitorHmacSecret
           RUNTIME_DB: /var/task/runtime/relations.sqlite3
           OUTPUT_BUCKET: soilie3d-data
+          OUTPUT_STORAGE_PROVIDER: !Ref OutputStorageProvider
+          OUTPUT_R2_BUCKET: !Ref OutputR2Bucket
+          OUTPUT_R2_ENDPOINT: !Ref OutputR2Endpoint
+          OUTPUT_R2_SECRET_ARN: !Ref OutputR2SecretArn
           OUTPUT_BASE_URL: https://soilie3d.com/data
           DISTRIBUTION_ID: E233HJHDZKRH4
           GALLERY_AUTH_BUCKET: !Ref GalleryAuthBucket
@@ -225,6 +257,10 @@ Resources:
         Variables:
           JOB_TABLE: !Ref JobTable
           OUTPUT_BUCKET: soilie3d-data
+          OUTPUT_STORAGE_PROVIDER: !Ref OutputStorageProvider
+          OUTPUT_R2_BUCKET: !Ref OutputR2Bucket
+          OUTPUT_R2_ENDPOINT: !Ref OutputR2Endpoint
+          OUTPUT_R2_SECRET_ARN: !Ref OutputR2SecretArn
           OUTPUT_BASE_URL: https://soilie3d.com/data
           SOILIE_RUNTIME_DIR: /var/task/soilie-runtime
           BLENDER_PATH: /opt/blender/blender

@@ -27,13 +27,13 @@ from serverless.common.engine import (
     validate_request,
 )
 from serverless.common.model_version import model_document
+from serverless.common.output_storage import output_storage
 
 
 TABLE_NAME = os.environ["JOB_TABLE"]
 QUEUE_URL = os.environ["QUEUE_URL"]
 HMAC_SECRET = os.environ["VISITOR_HMAC_SECRET"].encode("utf-8")
 RUNTIME_DB = os.environ.get("RUNTIME_DB", "/var/task/runtime/relations.sqlite3")
-OUTPUT_BUCKET = os.environ.get("OUTPUT_BUCKET", "soilie3d-data")
 OUTPUT_BASE_URL = os.environ.get("OUTPUT_BASE_URL", "https://soilie3d.com/data").rstrip("/")
 DISTRIBUTION_ID = os.environ.get("DISTRIBUTION_ID", "E233HJHDZKRH4")
 GALLERY_AUTH_BUCKET = os.environ["GALLERY_AUTH_BUCKET"]
@@ -46,6 +46,7 @@ ACCOUNT_MONTHLY_LIMIT = 600
 dynamodb = boto3.client("dynamodb")
 sqs = boto3.client("sqs")
 s3 = boto3.client("s3")
+output_s3, OUTPUT_BUCKET, OUTPUT_IS_R2 = output_storage()
 cloudfront = boto3.client("cloudfront")
 _connection: sqlite3.Connection | None = None
 _catalog_cache: dict[str, Any] | None = None
@@ -365,14 +366,16 @@ def _artifact_urls(prefix: str) -> dict[str, str]:
 
 
 def _delete_prefix(prefix: str) -> None:
-    s3.delete_objects(
+    response = output_s3.delete_objects(
         Bucket=OUTPUT_BUCKET,
         Delete={"Objects": [{"Key": f"{prefix}/{filename}"} for filename in ARTIFACT_FILES], "Quiet": True},
     )
+    if response.get("Errors"):
+        raise ClientError({"Error": {"Code": "OutputDeleteFailed", "Message": "Output deletion was incomplete"}}, "DeleteObjects")
 
 
 def _invalidate(paths: list[str]) -> None:
-    if not paths:
+    if not paths or OUTPUT_IS_R2:
         return
     try:
         cloudfront.create_invalidation(
@@ -521,13 +524,13 @@ def _publish_scene(
         for filename, (_label, content_type) in ARTIFACT_FILES.items():
             if filename == "manifest.json":
                 continue
-            s3.copy_object(
+            output_s3.copy_object(
                 Bucket=OUTPUT_BUCKET,
                 CopySource={"Bucket": OUTPUT_BUCKET, "Key": f"{source_prefix}/{filename}"},
                 Key=f"{gallery_prefix}/{filename}",
                 MetadataDirective="REPLACE",
                 ContentType=content_type,
-                CacheControl="public, max-age=31536000, immutable",
+                CacheControl="no-store" if OUTPUT_IS_R2 else "public, max-age=31536000, immutable",
             )
         now = int(time.time())
         public_manifest = {
@@ -539,12 +542,12 @@ def _publish_scene(
             "retention": {"mode": "public", "publishedAt": datetime.fromtimestamp(now, UTC).isoformat().replace("+00:00", "Z")},
         }
         public_manifest.pop("expiresAt", None)
-        s3.put_object(
+        output_s3.put_object(
             Bucket=OUTPUT_BUCKET,
             Key=f"{gallery_prefix}/manifest.json",
             Body=f"{json.dumps(public_manifest, indent=2)}\n".encode("utf-8"),
             ContentType="application/json; charset=utf-8",
-            CacheControl="public, max-age=31536000, immutable",
+            CacheControl="no-store" if OUTPUT_IS_R2 else "public, max-age=31536000, immutable",
         )
     except ClientError:
         _delete_prefix(gallery_prefix)

@@ -18,6 +18,7 @@ from PIL import Image, ImageSequence
 
 from serverless.common.engine import json_dumps
 from serverless.common.model_version import model_document
+from serverless.common.output_storage import output_storage
 from serverless.common.model_runtime import (
     SCENE_SEED_STEP,
     ModelGenerationError,
@@ -29,7 +30,6 @@ from serverless.common.model_runtime import (
 
 
 TABLE_NAME = os.environ["JOB_TABLE"]
-OUTPUT_BUCKET = os.environ.get("OUTPUT_BUCKET", "soilie3d-data")
 OUTPUT_BASE_URL = os.environ.get("OUTPUT_BASE_URL", "https://soilie3d.com/data")
 SOILIE_RUNTIME_DIR = Path(os.environ.get("SOILIE_RUNTIME_DIR", "/var/task/soilie-runtime"))
 BLENDER_PATH = os.environ.get("BLENDER_PATH", "/opt/blender/blender")
@@ -61,7 +61,7 @@ def _blender_command(work_dir: Path, scene_seed: int, model_inputs: dict[str, An
     ]
 
 dynamodb = boto3.client("dynamodb")
-s3 = boto3.client("s3")
+s3, OUTPUT_BUCKET, OUTPUT_IS_R2 = output_storage()
 
 
 def _key(job_id: str, sk: str) -> dict[str, dict[str, str]]:
@@ -213,7 +213,7 @@ def _upload(
         key = f"{prefix}/{filename}"
         s3.upload_file(
             str(path), OUTPUT_BUCKET, key,
-            ExtraArgs={"ContentType": content_types[path.suffix], "CacheControl": "public, max-age=300, must-revalidate"},
+            ExtraArgs={"ContentType": content_types[path.suffix], "CacheControl": "no-store" if OUTPUT_IS_R2 else "public, max-age=300, must-revalidate"},
         )
         artifacts[label] = f"{OUTPUT_BASE_URL}/{key}"
 
@@ -244,7 +244,7 @@ def _upload(
     key = f"{prefix}/manifest.json"
     s3.upload_file(
         str(manifest_path), OUTPUT_BUCKET, key,
-        ExtraArgs={"ContentType": content_types[".json"], "CacheControl": "public, max-age=300, must-revalidate"},
+        ExtraArgs={"ContentType": content_types[".json"], "CacheControl": "no-store" if OUTPUT_IS_R2 else "public, max-age=300, must-revalidate"},
     )
     artifacts["manifest"] = f"{OUTPUT_BASE_URL}/{key}"
     manifest["artifacts"] = artifacts

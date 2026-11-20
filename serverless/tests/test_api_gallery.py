@@ -21,6 +21,32 @@ from serverless.api import handler as api  # noqa: E402
 
 
 class GalleryApiTests(unittest.TestCase):
+    def test_r2_gallery_copies_with_conservative_cache_and_aws_auth(self):
+        job_id = str(uuid.uuid4())
+        result = {"model": {"implementation": "original"}, "objects": ["bed"],
+                  "room": {}, "seed": 7}
+        meta = {"requestJson": {"S": '{"mode":"objects"}'}, "createdAt": {"N": "1760000000"}}
+        scene = {"resultJson": {"S": json.dumps(result)}}
+        with patch.object(api, "OUTPUT_IS_R2", True), patch.object(api, "output_s3") as output, \
+             patch.object(api, "s3") as aws_s3, patch.object(api.dynamodb, "transact_write_items"):
+            api._publish_scene(job_id, 0, meta, scene, "Anonymous", {"passwordHash": "test"})
+        self.assertEqual(len(api.ARTIFACT_FILES) - 1, output.copy_object.call_count)
+        for call in output.copy_object.call_args_list:
+            self.assertEqual("no-store", call.kwargs["CacheControl"])
+            self.assertEqual(api.OUTPUT_BUCKET, call.kwargs["CopySource"]["Bucket"])
+            self.assertEqual(api.OUTPUT_BUCKET, call.kwargs["Bucket"])
+        self.assertEqual("no-store", output.put_object.call_args.kwargs["CacheControl"])
+        self.assertEqual(api.GALLERY_AUTH_BUCKET, aws_s3.put_object.call_args.kwargs["Bucket"])
+
+    def test_r2_output_does_not_receive_gallery_auth_or_cloudfront_invalidation(self):
+        with patch.object(api, "OUTPUT_IS_R2", True), patch.object(api, "s3") as aws_s3, \
+             patch.object(api, "output_s3") as r2, patch.object(api, "cloudfront") as cloudfront:
+            api._write_gallery_auth("example", {"passwordHash": "test"})
+            api._invalidate(["/data/gallery/example/*"])
+        self.assertEqual(api.GALLERY_AUTH_BUCKET, aws_s3.put_object.call_args.kwargs["Bucket"])
+        r2.put_object.assert_not_called()
+        cloudfront.create_invalidation.assert_not_called()
+
     def test_management_token_is_stable_and_job_scoped(self):
         first_job = str(uuid.uuid4())
         second_job = str(uuid.uuid4())
