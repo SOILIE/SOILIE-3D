@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 
 from serverless.cloud_benchmark.research_storage import ENDPOINT, r2_client
 from serverless.cloud_benchmark.review_r2 import Vault, sha
@@ -87,6 +88,9 @@ def read_packet(client, owner, plan_sha, task_id):
 
 
 def capture(client, owner, plan_sha, task_id, raw, ui_raw):
+    # Never claim even an unvalidated capture when either evidence stream is absent.
+    if not raw or not ui_raw:
+        raise ValueError('A nonempty raw response and UI evidence are both required')
     vault, packet = read_packet(client, owner, plan_sha, task_id)
     # Capture the original evidence immediately, even if it later fails method
     # validation. These immutable files are never counted as valid layouts.
@@ -132,6 +136,21 @@ def recover(client, owner, plan_sha, task_id, capture_sha, output):
             target.write(data)
 
 
+def raw_response(path, clipboard=False):
+    if clipboard:
+        # Clipboard text is captured as UTF-8, without line or whitespace edits.
+        import tkinter
+        window = tkinter.Tk()
+        window.withdraw()
+        try:
+            return window.clipboard_get().encode('utf-8')
+        finally:
+            window.destroy()
+    if path == '-':
+        return sys.stdin.buffer.read()
+    return Path(path).read_bytes()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--credentials', required=True)
@@ -148,7 +167,9 @@ def main():
     p = sub.add_parser('capture')
     p.add_argument('--plan-sha256', required=True)
     p.add_argument('--task', required=True)
-    p.add_argument('--raw', type=Path, required=True)
+    raw = p.add_mutually_exclusive_group(required=True)
+    raw.add_argument('--raw', help='Raw bytes file, or - to read stdin without decoding')
+    raw.add_argument('--raw-clipboard', action='store_true', help='Capture current clipboard text as UTF-8')
     p.add_argument('--ui-evidence', type=Path, required=True)
     p = sub.add_parser('recover')
     p.add_argument('--plan-sha256', required=True)
@@ -172,7 +193,7 @@ def main():
             target.write(json.dumps(packet, ensure_ascii=False, indent=2).encode('utf-8'))
         print(json.dumps({'opened': True, 'messagesSha256': packet['messagesSha256']}))
     elif args.command == 'capture':
-        result = capture(client, args.owner, args.plan_sha256, args.task, args.raw.read_bytes(), args.ui_evidence.read_bytes())
+        result = capture(client, args.owner, args.plan_sha256, args.task, raw_response(args.raw, args.raw_clipboard), args.ui_evidence.read_bytes())
         print(json.dumps({'captured': True, 'status': result['status'], 'rawSha256': result['rawSha256'], 'captureSha256': result['captureSha256']}))
     else:
         recover(client, args.owner, args.plan_sha256, args.task, args.capture_sha256, args.output)

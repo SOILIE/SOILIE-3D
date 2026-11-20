@@ -152,6 +152,17 @@ class ResearchStorageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 open_artifact(fake, prefix + 'manifest.json', '0' * 64, key, Path(temp) / 'bad')
 
+    def test_luna_raw_stdin_preserves_bytes_and_clipboard_uses_utf8(self):
+        import io
+        from serverless.cloud_benchmark.luna_work_r2 import raw_response
+        payload = b'line\r\n\xff\x00 end'
+        with patch('serverless.cloud_benchmark.luna_work_r2.sys.stdin', new=type('Input', (), {'buffer': io.BytesIO(payload)})()):
+            self.assertEqual(payload, raw_response('-'))
+        with patch('tkinter.Tk') as tk:
+            tk.return_value.clipboard_get.return_value = 'actual\r\n response é'
+            self.assertEqual('actual\r\n response é'.encode('utf-8'), raw_response(None, True))
+            tk.return_value.destroy.assert_called_once()
+
     def test_luna_work_packet_capture_and_restore_stay_unscored(self):
         from serverless.cloud_benchmark.luna_work_r2 import canonical, stage, read_packet, capture, recover
         from serverless.cloud_benchmark.review_r2 import sha
@@ -165,6 +176,9 @@ class ResearchStorageTests(unittest.TestCase):
         packet = stage(fake, 'owner-123', plan, canonical(gate), 'bedroom-1')
         self.assertNotIn('model', packet['messages'][0])
         self.assertEqual(packet, read_packet(fake, 'owner-123', sha(plan), 'bedroom-1')[1])
+        for raw, ui in ((b'', b'ui fixture'), (b'raw fixture', b'')):
+            with self.assertRaisesRegex(ValueError, 'both required'):
+                capture(fake, 'owner-123', sha(plan), 'bedroom-1', raw, ui)
         captured = capture(fake, 'owner-123', sha(plan), 'bedroom-1', b'raw fixture', b'ui fixture')
         self.assertEqual('captured_unvalidated', captured['status'])
         base = Path(__file__).resolve().parents[2] / '.codex' / 'tests'
