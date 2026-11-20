@@ -102,11 +102,11 @@ def validate(directory):
 
 
 def publish(directory, version, corrected=None):
-    import boto3
+    from serverless.cloud_benchmark.research_storage import research_client
     if not re.fullmatch(r'\d+\.\d+\.\d+',version): raise ValueError('Invalid website version')
     files,evidence=validate(directory)
     target=PREFIX+'analysis-v'+version+'-'+evidence[:12]+'/'
-    client=boto3.Session(profile_name='darkest',region_name='ca-central-1').client('s3')
+    client=research_client()
     bucket_name='soilie3d-data'
     def send(item):
         name,(mime,raw)=item

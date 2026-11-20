@@ -61,10 +61,9 @@ def public_prefix(plan, scene_id):
 
 
 def _client(plan):
-    import boto3
+    from serverless.cloud_benchmark.research_storage import research_client
     config = plan['configuration']
-    return boto3.Session(profile_name=config.get('profile')).client(
-        's3', region_name=config.get('region', 'ca-central-1'))
+    return research_client(config.get('profile'), config.get('region', 'ca-central-1'))
 
 
 def _path(root, attempt):

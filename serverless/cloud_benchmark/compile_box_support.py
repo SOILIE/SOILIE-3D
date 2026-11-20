@@ -60,12 +60,12 @@ def one(task):
 
 
 def compile_boxes(publication, output, cache):
-    import boto3
+    from serverless.cloud_benchmark.research_storage import research_client
     from botocore.config import Config
     publication,output,cache=map(Path,(publication,output,cache))
     if publication.resolve()!=output.resolve(): shutil.copytree(publication,output,dirs_exist_ok=True)
     cache.mkdir(parents=True,exist_ok=True)
-    client=boto3.Session(profile_name='darkest',region_name='ca-central-1').client('s3',config=Config(max_pool_connections=20))
+    client=research_client(config=Config(max_pool_connections=20))
     manifest=client.get_object(Bucket='soilie3d-data',Key=PREFIX+'manifest.json')['Body'].read()
     entries=read(publication/'room-measurements.json')['rows']
     expected={r['sceneId'] for r in entries}

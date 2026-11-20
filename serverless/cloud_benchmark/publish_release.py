@@ -126,8 +126,8 @@ def main():
     args = parser.parse_args()
     files, cohort, counts = release_files(args.directory)
     if args.publish:
-        import boto3
-        client = boto3.Session(profile_name=args.profile).client('s3', region_name='ca-central-1')
+        from serverless.cloud_benchmark.research_storage import research_client
+        client = research_client(args.profile)
         result = publish(client, args.bucket, args.directory, args.date, args.version, args.revision)
     else:
         result = {'validatedFiles': len(files), 'cohortSha256': cohort, 'modelCounts': counts}
