@@ -22,6 +22,14 @@ For a new individual-judge run with GPT-6.2 Astra, pass `--provider chatgpt --mo
 
 The December 6 readiness check streamed and verified all 13 files in the November handoff. Its private receipt is `soilie3d-publication-work/handoffs/review-readiness-20261206/7c6d4607d520fe4ed9b32ff76de037cc45e4aefa82c9a0354926d3552f2e6b4a.json`. The matching report records 111 LayoutGPT and 107 controlled Infinigen bedroom pairs, plus 120 living-room pairs for each baseline. The receipt records input availability. Collection progress comes from the selected protocol's validated response checkpoints.
 
+### Cohort selection for the publication
+
+The agreed design keeps 2,500 rooms in each platform and room-type group. Each newly timed local bedroom replaces one local bedroom with the same requested object count. Existing matches are protected. The stopping decision uses pair eligibility before AI scoring. The timing summaries describe the resulting cohort. Since selection affects local bedrooms, retain the before-and-after timing comparison and the dated execution records when interpreting the platform comparison.
+
+Use the following Methods wording **after** the final membership and four one-to-one match counts have been verified:
+
+> All reviewed SOILIE rooms came from the final timed cohort of 10,000. Before scoring, we retained existing matches and resampled local bedrooms within requested object-count groups until each comparison had 120 one-to-one pairs.
+
 Only after the exact full ChatGPT protocol is genuinely frozen, authorized, diagram-audited, and packet-preflighted, seal it with:
 
 ```powershell
