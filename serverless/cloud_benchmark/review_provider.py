@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 
 REQUESTED = {"provider": "chatgpt", "modelFamily": "GPT-6 Astra", "reasoningEffort": "max"}
+ASTRA_62_REQUESTED = {"provider": "chatgpt", "modelFamily": "GPT-6.2 Astra", "reasoningEffort": "max"}
+ASTRA_62_LABELS = ("GPT-6.2 Astra", "GPT-6.2-Astra", "Astra 6.2")
 MODEL_LABELS = ("GPT-6", "GPT-6 Astra", "GPT-6 (Astra)")
 INSTRUCTION_DELIVERY = {"actualMessageRole": "user", "hiddenSystemPromptControlled": False}
 
@@ -20,16 +22,19 @@ def select_review_config(provider=None, model=None, effort=None):
         return None
     # Historical CLI spelling is accepted as a family request only. It is not
     # evidence that ChatGPT resolved to the similarly named API/backend model.
-    if provider != "chatgpt" or model not in ("GPT-6 Astra", "gpt-6-astra") or effort != "max":
-        raise ValueError("Request chatgpt / GPT-6 Astra / max explicitly; backend alias is unobserved")
-    return {"schemaVersion": 2, "declared": deepcopy(REQUESTED), "observed": None,
+    families = {"GPT-6 Astra": (2, REQUESTED), "gpt-6-astra": (2, REQUESTED),
+                "GPT-6.2 Astra": (3, ASTRA_62_REQUESTED), "gpt-6.2-astra": (3, ASTRA_62_REQUESTED)}
+    if provider != "chatgpt" or model not in families or effort != "max":
+        raise ValueError("Request chatgpt / GPT-6 Astra or GPT-6.2 Astra / max explicitly; backend alias is unobserved")
+    version, declared = families[model]
+    return {"schemaVersion": version, "declared": deepcopy(declared), "observed": None,
             "instructionDelivery": deepcopy(INSTRUCTION_DELIVERY)}
 
 
 def validate_review_config(config):
     if (not isinstance(config, dict) or set(config) != {"schemaVersion", "declared", "observed", "instructionDelivery"}
-            or type(config["schemaVersion"]) is not int or config["schemaVersion"] != 2
-            or config["declared"] != REQUESTED or config["observed"] is not None
+            or type(config["schemaVersion"]) is not int or config["schemaVersion"] not in (2, 3)
+            or config["declared"] != (REQUESTED if config["schemaVersion"] == 2 else ASTRA_62_REQUESTED) or config["observed"] is not None
             or config["instructionDelivery"] != INSTRUCTION_DELIVERY):
         raise ValueError("Invalid frozen review request")
     return config["declared"]
@@ -87,6 +92,10 @@ def validate_execution_receipt(receipt, protocol):
         return
     validate_protocol_execution(protocol)
     observed = receipt.get("observedExecution")
+    astra_62 = protocol["reviewExecution"]["schemaVersion"] == 3
+    # Max is the highest individual effort. Ultra delegates and is a separate
+    # execution mode, so the UI may correctly report that Max is not top overall.
+    labels = ASTRA_62_LABELS if astra_62 else MODEL_LABELS
     if (receipt.get("declaredExecution") != protocol["reviewExecution"]["declared"]
             or not isinstance(observed, dict)
             or receipt.get("provider") != "chatgpt" or observed.get("provider") != "chatgpt"
@@ -95,8 +104,11 @@ def validate_execution_receipt(receipt, protocol):
             or receipt.get("isolatedContext") is not True
             or receipt.get("instructionDelivery") != {**INSTRUCTION_DELIVERY,
                    "requestedRubricTextSha256": receipt.get("systemPromptHash")}
-            or observed.get("modelLabel") not in MODEL_LABELS
-            or observed.get("effortIsTop") is not True
+            or observed.get("modelLabel") not in labels
+            or (astra_62 and (observed.get("effortLabel") != "Max"
+                or type(observed.get("effortIsTop")) is not bool
+                or observed.get("delegated", False) is not False))
+            or (not astra_62 and observed.get("effortIsTop") is not True)
             or not isinstance(observed.get("effortLabel"), str) or not observed["effortLabel"].strip()
             or observed.get("source") != "visible-ui"
             or not re.fullmatch(r"[0-9a-f]{64}", str(observed.get("evidenceSha256", "")))

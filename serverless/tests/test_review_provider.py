@@ -31,16 +31,16 @@ class ReviewProviderTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def protocol(self):
+    def protocol(self, model="GPT-6 Astra"):
         p = {"model": "gpt-5.6-sol", "reasoningEffort": "xhigh",
              "reviewers": [{"reviewerId": "r", "model": "gpt-5.6-sol", "reasoningEffort": "xhigh",
                             "reportedModel": "GPT-5.6 Sol", "reportedReasoningEffort": "Extra High"}]}
-        apply_review_config(p, select_review_config("chatgpt", "GPT-6 Astra", "max"))
+        apply_review_config(p, select_review_config("chatgpt", model, "max"))
         return p
 
-    def capture(self, backend_alias=None):
+    def capture(self, backend_alias=None, model="GPT-6 Astra"):
         """A clearly synthetic saved-UI fixture, not proof of a real invocation."""
-        p = self.protocol()
+        p = self.protocol(model)
         reviewer = p["reviewers"][0]
         reviewer.update(reviewPrompt="Synthetic dimension prompt.", systemPrompt="Synthetic rubric instruction.")
         reviewer.update(promptHash=digest(reviewer["reviewPrompt"].encode()),
@@ -61,6 +61,8 @@ class ReviewProviderTests(unittest.TestCase):
         observed = {"provider": "chatgpt", "modelLabel": "GPT-6", "effortLabel": "Pro (5 of 5)",
                     "effortIsTop": True, "source": "visible-ui",
                     "backendAlias": backend_alias, "backendAliasVisibleText": backend_alias}
+        if model == "GPT-6.2 Astra":
+            observed.update(modelLabel="GPT-6.2 Astra", effortLabel="Max", effortIsTop=False)
         delivery = {"imageSha256": packet["imageSha256"], "promptHash": reviewer["promptHash"],
                     "systemPromptHash": reviewer["systemPromptHash"],
                     "deliveryPromptHash": row["deliveryPromptHash"], "evidenceSha256": row["evidenceSha256"],
@@ -145,6 +147,71 @@ class ReviewProviderTests(unittest.TestCase):
         self.assertEqual(select_review_config("chatgpt", "gpt-6-astra", "max"),
                          select_review_config("chatgpt", "GPT-6 Astra", "max"))
         validate_protocol_execution(p)
+
+    def test_astra_62_request_is_versioned_without_relabelling_old_protocols(self):
+        config = select_review_config("chatgpt", "GPT-6.2 Astra", "max")
+        self.assertEqual(3, config["schemaVersion"])
+        self.assertEqual("GPT-6.2 Astra", config["declared"]["modelFamily"])
+        self.assertEqual(config, select_review_config("chatgpt", "gpt-6.2-astra", "max"))
+        self.assertEqual(2, self.protocol()["reviewExecution"]["schemaVersion"])
+        p = self.protocol("GPT-6.2 Astra")
+        validate_protocol_execution(p)
+        p["reviewExecution"]["schemaVersion"] = 2
+        with self.assertRaises(ValueError):
+            validate_protocol_execution(p)
+
+    def test_astra_62_max_saved_capture_counts_and_frozen_protocol_loads(self):
+        values = self.capture(model="GPT-6.2 Astra")
+        self.assertEqual(values[0], load_frozen(self.root))
+        self.assertIs(False, values[4]["observedExecution"]["effortIsTop"])
+        self.validate(values)
+        record(self.root, "a", values[5], values[4])
+        self.assertEqual(1, full_results(self.root)["responses"])
+
+    def test_astra_62_r2_seal_accepts_the_frozen_configuration_without_a_judge(self):
+        from serverless.cloud_benchmark.review_r2 import main
+        p = self.protocol("GPT-6.2 Astra")
+        p.update(stage="full_counterbalanced", fullCampaignAuthorized=True,
+                 retainedRoomFunctionSha256=digest([]))
+        write_new(self.root / "private/retained-room-function.json", [])
+        write_new(self.root / "protocol.json", p)
+        write_new(self.root / "protocol-sha256.json", {"sha256": digest(p)})
+        write_new(self.root / "diagram-audit.json", {"passed": True, "protocolSha256": digest(p)})
+        with patch("sys.argv", ["review_r2", "--credentials", "unused", "seal", "--root",
+                                str(self.root), "--owner", "test-owner"]), \
+                patch("serverless.cloud_benchmark.review_r2.vault_for") as vault, \
+                patch("serverless.cloud_benchmark.run_staged_pilot.preflight") as preflight, \
+                patch.dict("os.environ"), patch("builtins.print"):
+            vault.return_value.seal.return_value = 4
+            main()
+            preflight.assert_called_once_with(self.root)
+            vault.return_value.seal.assert_called_once_with(self.root)
+
+    def test_astra_62_requires_visible_version_and_max_without_delegation(self):
+        values = self.capture(model="GPT-6.2 Astra")
+        p, _, _, _, receipt, _ = values
+        original = deepcopy(receipt["observedExecution"])
+        for label in provider.ASTRA_62_LABELS:
+            receipt["observedExecution"] = {**original, "modelLabel": label}
+            validate_execution_receipt(receipt, p)
+        for change in ({"modelLabel": "GPT-6"}, {"modelLabel": "GPT-6 Astra"},
+                       {"effortLabel": "Ultra"}, {"effortLabel": "High"},
+                       {"effortLabel": "max"}, {"delegated": True},
+                       {"effortIsTop": None}):
+            receipt["observedExecution"] = {**original, **change}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_execution_receipt(receipt, p)
+        receipt["observedExecution"] = original
+        receipt["toolUseObserved"] = True
+        with self.assertRaises(ValueError):
+            validate_execution_receipt(receipt, p)
+
+    def test_astra_62_metadata_cannot_replace_the_retained_visible_labels(self):
+        values = self.capture(model="GPT-6.2 Astra")
+        values[4]["observedExecution"]["modelLabel"] = "Astra 6.2"
+        # Even an allowed label must match the actual saved UI observation.
+        with self.assertRaises(ValueError):
+            self.validate(values)
 
     def test_partial_requests_and_unrelated_family_or_lower_effort_fail(self):
         for args in [("chatgpt", None, "max"), ("codex", "GPT-6 Astra", "max"),

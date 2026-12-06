@@ -18,6 +18,10 @@ To retrieve one migrated research archive without altering its frozen receipt, r
 
 ## Original 480-pair Work/UI study
 
+For a new individual-judge run with GPT-6.2 Astra, pass `--provider chatgpt --model "GPT-6.2 Astra" --effort max` during protocol preparation. Each accepted judgment needs the visible model and Max setting from its own isolated Work session. Ultra enables delegation. The choice of effort matters when comparing independent judges. [ChatGPT model settings](https://learn.chatgpt.com/docs/models#choose-a-model)
+
+The December 6 readiness check streamed and verified all 13 files in the November handoff. Its private receipt is `soilie3d-publication-work/handoffs/review-readiness-20261206/7c6d4607d520fe4ed9b32ff76de037cc45e4aefa82c9a0354926d3552f2e6b4a.json`. The matching report records 111 LayoutGPT and 107 controlled Infinigen bedroom pairs, plus 120 living-room pairs for each baseline. The receipt records input availability. Collection progress comes from the selected protocol's validated response checkpoints.
+
 Only after the exact full ChatGPT protocol is genuinely frozen, authorized, diagram-audited, and packet-preflighted, seal it with:
 
 ```powershell
@@ -27,6 +31,12 @@ python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath 
 For each actual UI artifact, immediately retain it before proceeding: `python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath capture --root $FrozenReviewRoot --owner $ExistingOwnerId --assignment $AssignmentId --path $CapturedFile`. It must be inside that assignment's `execution/` directory. Capture is marked unvalidated and never counts an answer. Once the genuine answer, screenshot/DOM evidence, prompt and attachment captures, and receipt exist, invoke `python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath ingest --root $FrozenReviewRoot --owner $ExistingOwnerId --assignment $AssignmentId --answer $AnswerJson --receipt $ReceiptJson`. Existing frozen validators check the model/effort observation, input bytes, visible prompt and answer, isolation, and receipt before a private immutable checkpoint is committed. The local response is installed only after the checkpoint succeeds. Repeating the same valid capture or ingestion is safe; mismatched bytes fail closed.
 
 To resume on another workstation, `python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath restore --root $EmptyScratchRoot --owner $ExistingOwnerId --protocol-sha256 $FrozenProtocolSha256` restores and hash-checks the sealed inputs and checkpoints. The root must be an empty directory in project `.codex`; existing result-count and receipt validators still determine validity. The stored owner identity prevents accidental cross-owner writes but is not a distributed lease: the dashboard owner and no-pause status must still be checked, and only one operator may collect. No old answers are silently imported.
+
+## Returning publication work to AWS
+
+Once AWS access returns, use the private publication bucket and the frozen protocol digest as the source for review recovery. Copy its complete `reviews/<protocol-sha256>/` tree to private storage, including the owner, sealed inputs, raw acquisitions and validated checkpoints. Use a fresh destination prefix, preserve relative keys, and compare lengths and SHA-256 values after copying. Identical copies can be skipped on resume. Investigate conflicting bytes before updating any existing release. Preserve the original handoff manifest and its recorded S3 source identities alongside the copy.
+
+The website release takes its public figures and summaries from the validated analysis export. Keep raw reviewer responses and private scene mappings in the private archive. Before restoring production traffic, verify the website's data index, a public room, a private-path denial and an end-to-end render through the existing AWS deployment. The staging Worker serves public data independently during that recovery.
 
 ## Separate 120+120 LayoutGPT Luna/Work path
 
