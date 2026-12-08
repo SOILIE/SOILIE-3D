@@ -92,6 +92,23 @@ the 60 rooms. The closest previously observed density for a selected living
 inventory was still about 1.00 away from its prospective comparator.
 [Pair definitions and threshold history](../benchmark/README.md#how-rooms-are-paired-for-review)
 
+#### Room storage during local generation
+
+Private Cloudflare R2 is the durable home for native attempts, canonical
+room geometry, diagrams and measurement results. The native worker needs
+temporary files while it runs. After it exits, stream those files and any
+in-memory derivatives to R2 and verify the archived bytes before deleting
+the local payload, including failed-attempt output. If transfer fails, hold
+the next dispatch until the outstanding payload is safely archived.
+
+Keep IDs, requests, timings, remote keys and hashes in local control files.
+Read completed rooms from R2 into memory for matching, progress updates,
+and review preparation. Local ledgers and completion checkpoints should
+contain only the information needed to locate and verify the remote scene.
+The native preflight checks for 15 GiB of free space on its output volume.
+This is a free-space check before dispatch. It does not reserve 15 GiB or
+estimate the size of the generated rooms.
+
 Only after the exact full ChatGPT protocol is genuinely frozen, authorized, diagram-audited, and packet-preflighted, seal it with:
 
 ```powershell
