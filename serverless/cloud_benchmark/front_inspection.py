@@ -80,6 +80,15 @@ def inspect_scene(scene, svg):
         present = [v for v, arrows in drawings.items() if key in arrows]
         if not meaning:
             row['status'] = 'unexpected arrow' if present else 'unmarked'
+            # A bedside table can have a recorded placement heading without a
+            # unique access face. Show the source evidence only to the operator.
+            if keys[key] == 'nightstand' or (keys[key] == 'side table' and scene['model'] == 'infinigen_controlled'):
+                source = SOURCES[scene['model']].source_evidence(scene, item)
+                if scene['model'] == 'layoutgpt':
+                    source['rendererAxis'] = {'vector': source.pop('vector'), 'basis': source.pop('basis')}
+                    source['landmark'] = ('The prediction identifies a nightstand and its box pose. '
+                                          'It supplies no mesh or drawer-side landmark.')
+                row.update(source)
             continue
         evidence = SOURCES[scene['model']].source_evidence(scene, item)
         row.update(evidence)
@@ -115,4 +124,16 @@ def inspect_scene(scene, svg):
             row['status'] = 'drawing differs'
         else:
             row['status'] = 'pose agrees' if vector is not None else 'no source heading'
+    if scene['model'] == 'soilie':
+        # Show each bed separately. A room with two beds has no implicit
+        # nightstand-to-bed assignment in the saved scene.
+        beds = [row for row in result if row['label'] == 'bed' and row.get('vector')]
+        for row in result:
+            if row['label'] != 'nightstand':
+                continue
+            axis = row.get('vector') or row.get('rendererAxis', {}).get('vector')
+            if axis:
+                row['bedHeadingDifferences'] = [
+                    {'bedNumber': bed['number'], 'degrees': _angle(axis, bed['vector'])}
+                    for bed in beds]
     return {'sceneId': scene['id'], 'model': scene['model'], 'objects': result}

@@ -18,6 +18,10 @@ from modules.blender_names import blender_source_name
 from serverless.benchmark.review_annotations import FRONT_MEANINGS, presentation_label
 
 _GENERATION = Path(__file__).resolve().parents[2] / '.codex/cohort-replacement-20261206/generation'
+# This is the sole nightstand variant in the frozen 865-scene source corpus.
+# Its round top, four legs and plain apron provide no drawer/door access face.
+# Pin the observation to geometry bytes rather than extending it to other assets.
+_NIGHT_STAND_SHA256 = '7ce376009583803a91554993841e5b7dbb4b08a7a39dfaf85f1ba701623cd370'
 
 
 def raw_front_candidates(degrees):
@@ -236,27 +240,52 @@ def asset_rotation(item, path=None):
             'provenance': 'Current checkout CSV; frozen-runtime identity not established'}
 
 
+def _saved_axis(item):
+    """Recover the renderer axis once, with the same cross-check for every asset."""
+    transform, corners = _transform_axis(item), _corner_axis(item)
+    if transform is not None and corners is not None:
+        if sum(a*b for a, b in zip(transform, corners)) < 1 - 1e-6:
+            return {'vector': None, 'basis': 'Saved transform and ordered corner axes disagree'}
+        return {'vector': transform, 'basis': 'Saved transform +X; confirmed by ordered bound-box edge 0 to 4'}
+    if transform is not None:
+        return {'vector': transform, 'basis': 'Saved transform applied to corrected local +X'}
+    if corners is not None:
+        return {'vector': corners, 'basis': 'Saved ordered Blender bound-box edge 0 to 4 (+X)'}
+    return {'vector': None, 'basis': 'No independent saved SOILIE pose'}
+
+
 def source_evidence(scene, item):
     """Return a saved-pose axis and candid limits without reading frontDirection."""
     result = {'vector': None, 'basis': 'No independent saved SOILIE pose',
               'landmark': 'The exact source mesh or identity-matched room render is needed to verify its functional front.'}
     if scene.get('model') != 'soilie':
         return result
+    axis = _saved_axis(item)
+    if presentation_label(item.get('label', '')) == 'nightstand':
+        native = asset_preview_info(item)
+        result.update(basis='No functional front asserted for this category',
+                      landmark='The saved renderer +X does not establish a functional access face.',
+                      asset=item.get('asset'), semanticFrontVerified=False,
+                      nativeAssetPreview=native, rendererAxis=axis)
+        if (native and native['asset'] == 'night_stand_0004.obj'
+                and native['sha256'] == _NIGHT_STAND_SHA256
+                and native['correctionDegreesXYZ'] == [0, 0, 0]):
+            result.update(
+                basis='Verified native nightstand has no visible distinguished access face',
+                landmark=('The exact native mesh has a round top, four legs and a plain apron; '
+                          'no visible drawer, door or handle distinguishes an access face. '
+                          'The zero-degree correction maps raw OBJ -X to corrected +X under both '
+                          'known importer bake orders; this renderer axis is not a functional front.'),
+                noFunctionalFrontVerified=True)
+        return result
     if presentation_label(item.get('label', '')) not in FRONT_MEANINGS:
         result.update(basis='No functional front asserted for this category',
                       landmark='A geometric axis would not establish a functional front.')
         return result
-    transform, corners = _transform_axis(item), _corner_axis(item)
-    if transform is not None and corners is not None:
-        if sum(a*b for a, b in zip(transform, corners)) < 1 - 1e-6:
-            result.update(basis='Saved transform and ordered corner axes disagree',
-                          landmark='Resolve the source geometry mismatch before interpreting this direction.')
-            return result
-        result.update(vector=transform, basis='Saved transform +X; confirmed by ordered bound-box edge 0 to 4')
-    elif transform is not None:
-        result.update(vector=transform, basis='Saved transform applied to corrected local +X')
-    elif corners is not None:
-        result.update(vector=corners, basis='Saved ordered Blender bound-box edge 0 to 4 (+X)')
+    result.update(axis)
+    if axis['basis'] == 'Saved transform and ordered corner axes disagree':
+        result['landmark'] = 'Resolve the source geometry mismatch before interpreting this direction.'
+        return result
     result['landmark'] = ('Pose axis only: the asset-front correction was baked into the mesh. '
                           'This does not independently prove the headboard, backrest or accessible face points along +X.')
     result['asset'] = item.get('asset')

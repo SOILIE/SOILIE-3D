@@ -5,7 +5,9 @@ import math
 import unittest
 import xml.etree.ElementTree as ET
 
+from serverless.benchmark.functional_evidence import task_evidence
 from serverless.benchmark.geometry import box_corners
+from serverless.benchmark.import_layoutgpt import normalize
 from serverless.benchmark.stimuli import diagram
 from serverless.cloud_benchmark.front_inspection import inspect_scene
 
@@ -56,3 +58,36 @@ class FrontInspectionTests(unittest.TestCase):
     def test_object_key_substitution_rejected(self):
         with self.assertRaisesRegex(ValueError, 'object keys'):
             inspect_scene(self.scene, self.svg.replace(b'1. chair', b'1. bed'))
+
+    def test_nightstand_yaw_is_operator_evidence_only(self):
+        box = dict(left=4, top=4, depth=1, length=2, width=2, height=2, orientation=-91)
+        scene = normalize({'prompt': 'max length 10px, max width 8px',
+                           'object_list': [['nightstand', box], ['table', dict(box, left=8)]]},
+                          'bedroom', 0, 'fixture')
+        svg = diagram(scene, numbered=True, clear_fronts=True)
+        stand, table = inspect_scene(scene, svg)['objects']
+        self.assertEqual(stand['status'], 'unmarked')
+        self.assertIsNone(stand['planVector'])
+        self.assertIsNone(stand['meaning'])
+        x, y = stand['rendererAxis']['vector']
+        self.assertAlmostEqual(x, math.sin(math.radians(-91)))
+        self.assertAlmostEqual(y, math.cos(math.radians(-91)))
+        self.assertNotIn('rendererAxis', table)
+        evidence = task_evidence(scene, 'orientation')
+        self.assertIsNone(evidence['objects'][0]['front'])
+        self.assertEqual(evidence['spatialFacts']['fronts'], [])
+
+    def test_soilie_nightstand_compares_saved_headings_with_each_bed(self):
+        scene = dict(self.scene, model='soilie', objects=[])
+        for i, (label, yaw) in enumerate([('bed', 0), ('bed', 90), ('night_stand', 180)]):
+            angle = math.radians(yaw)
+            scene['objects'].append({
+                'label': label, 'id': str(i), 'corners': box_corners([1+i, 1, .5], [.6, .8, 1], yaw),
+                'frontConvention': 'SOILIE-3D asset-corrected local +X',
+                'frontDirection': [math.cos(angle), math.sin(angle)]})
+        svg = diagram(scene, numbered=True, clear_fronts=True)
+        stand = inspect_scene(scene, svg)['objects'][2]
+        self.assertEqual(stand['status'], 'unmarked')
+        deltas = {d['bedNumber']: d['degrees'] for d in stand['bedHeadingDifferences']}
+        self.assertAlmostEqual(deltas['1'], 180)
+        self.assertAlmostEqual(deltas['2'], 90)

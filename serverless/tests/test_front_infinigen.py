@@ -50,6 +50,38 @@ class InfinigenFrontTests(unittest.TestCase):
         item['label'] = 'coffee_table'
         self.assertIsNone(source_evidence({'model': 'infinigen'}, item)['vector'])
 
+    def test_side_table_factories_disclose_axis_without_asserting_access_face(self):
+        for label, factory, path in (
+                ('sidetable_desk', 'SidetableDeskFactory', 'assets/shelves/simple_desk.py'),
+                ('side_table', 'SideTableFactory', 'assets/tables/dining_table.py')):
+            item = self.item(angle=90)
+            item.update(label=label, sourceTags=[f'FromGenerator({factory})'])
+            original = deepcopy(item)
+            evidence = source_evidence({'model': 'infinigen_controlled'}, item)
+            self.assertIsNone(evidence['vector'])
+            self.assertAlmostEqual(evidence['rendererAxis']['vector'][0], 0)
+            self.assertAlmostEqual(evidence['rendererAxis']['vector'][1], 1)
+            self.assertEqual(evidence['factorySourcePath'], path)
+            self.assertIn('unique accessible face', evidence['landmark'])
+            self.assertFalse(evidence['nativeLandmarksVerified'])
+            self.assertEqual(item, original)
+
+    def test_nightstand_name_or_unknown_table_factory_does_not_prove_parts(self):
+        item = self.item()
+        item.update(label='night_stand', sourceTags=['FromGenerator(UnknownFactory)'])
+        evidence = source_evidence({'model': 'infinigen'}, item)
+        self.assertIsNone(evidence['vector'])
+        self.assertEqual(evidence['rendererAxis']['vector'], [1, 0])
+        self.assertNotIn('factorySourcePath', evidence)
+        self.assertFalse(evidence['nativeLandmarksVerified'])
+
+    def test_unmarked_table_with_invalid_transform_has_no_renderer_axis(self):
+        item = self.item()
+        item.update(label='side_table', transform=None)
+        evidence = source_evidence({'model': 'infinigen'}, item)
+        self.assertIsNone(evidence['vector'])
+        self.assertIsNone(evidence['rendererAxis']['vector'])
+
     def test_factory_claims_require_explicit_unique_source_tag(self):
         item = self.item()
         evidence = source_evidence({'model': 'infinigen'}, item)

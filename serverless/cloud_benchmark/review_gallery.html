@@ -460,38 +460,47 @@
         card.append(node('strong', '', '#' + item.number + ' ' + item.label));
         if (item.status === 'unmarked') {
           card.append(node('span', '', ' · No front assigned'));
+          if (item.rendererAxis) {
+            const dirs = node('div', 'compare-headings');
+            dirs.append(heading('Placement heading', item.rendererAxis.vector));
+            card.append(dirs, node('p', '', item.rendererAxis.basis));
+          }
         } else {
           const status = node('p', item.status === 'pose agrees' ? '' : 'warning', item.status === 'pose agrees' ?
             'Arrow follows the recorded pose in all three views.' : item.status);
           const dirs = node('div', 'compare-headings');
           dirs.append(heading('Source', item.vector), heading('Sheet', item.planVector));
           card.append(node('p', '', item.meaning || ''), dirs, status);
-          if (item.basis) card.append(node('p', '', item.basis));
-          if (item.sourceOrientationDegrees != null) card.append(node('p', '', 'Model yaw ' + item.sourceOrientationDegrees + '° · original object ' + item.sourceObjectIndex));
-          if (item.asset || item.factory) card.append(node('small', '', item.asset || item.factory));
-          if (item.landmark) card.append(node('p', '', item.landmark));
-          if (item.nativePlan) card.append(nativePlan(item.nativePlan));
-          if (item.nativeProfile) card.append(sofaProfile(item.nativeProfile));
-          if (item.sourceFile) card.append(node('small', '', item.sourceFile + ' · row ' + item.sourceRow + ' '));
-          if (item.responseSha256) card.append(node('small', '', 'Source response SHA-256 ' + item.responseSha256 + ' '));
-          if (item.nativeAssetPreview) {
-            const show = node('button', '', 'Inspect native asset');
-            show.onclick = () => {
-              const img = node('img');
-              img.alt = 'Reconstruction from the identified native asset';
-              img.src = 'api/asset/' + encodeURIComponent(pair.id) + '/' + state.order + '/' + side + '/' + item.number;
-              img.onerror = () => { img.replaceWith(node('p', 'warning', 'Native preview unavailable.')); };
-              show.replaceWith(img);
-            };
-            card.append(show);
-          }
-          let source = item.sourceUrl;
-          if (item.factorySourcePath) source = 'https://github.com/princeton-vl/infinigen/blob/fb7991e06580639202a4687937082cb63e931eb0/infinigen/' + item.factorySourcePath;
-          if (source && source.startsWith('https://github.com/')) {
-            const link = node('a', '', 'Open source evidence');
-            link.href = source; link.target = '_blank'; link.rel = 'noreferrer noopener';
-            card.append(link);
-          }
+        }
+        if (item.basis) card.append(node('p', '', item.basis));
+        for (const bed of item.bedHeadingDifferences || []) {
+          card.append(node('p', '', 'Heading difference from bed #' + bed.bedNumber + ' · ' +
+            Number(bed.degrees.toFixed(1)) + '°'));
+        }
+        if (item.sourceOrientationDegrees != null) card.append(node('p', '', 'Model yaw ' + item.sourceOrientationDegrees + '° · original object ' + item.sourceObjectIndex));
+        if (item.asset || item.factory) card.append(node('small', '', item.asset || item.factory));
+        if (item.landmark) card.append(node('p', '', item.landmark));
+        if (item.nativePlan) card.append(nativePlan(item.nativePlan));
+        if (item.nativeProfile) card.append(sofaProfile(item.nativeProfile));
+        if (item.sourceFile) card.append(node('small', '', item.sourceFile + ' · row ' + item.sourceRow + ' '));
+        if (item.responseSha256) card.append(node('small', '', 'Source response SHA-256 ' + item.responseSha256 + ' '));
+        if (item.nativeAssetPreview) {
+          const show = node('button', '', 'Inspect native asset');
+          show.onclick = () => {
+            const img = node('img');
+            img.alt = 'Reconstruction from the identified native asset';
+            img.src = 'api/asset/' + encodeURIComponent(pair.id) + '/' + state.order + '/' + side + '/' + item.number;
+            img.onerror = () => { img.replaceWith(node('p', 'warning', 'Native preview unavailable.')); };
+            show.replaceWith(img);
+          };
+          card.append(show);
+        }
+        let source = item.sourceUrl;
+        if (item.factorySourcePath) source = 'https://github.com/princeton-vl/infinigen/blob/fb7991e06580639202a4687937082cb63e931eb0/infinigen/' + item.factorySourcePath;
+        if (source && source.startsWith('https://github.com/')) {
+          const link = node('a', '', 'Open source evidence');
+          link.href = source; link.target = '_blank'; link.rel = 'noreferrer noopener';
+          card.append(link);
         }
         section.append(card);
       }

@@ -70,6 +70,44 @@ class SoilieFrontEvidenceTests(unittest.TestCase):
         self.assertAlmostEqual(candidates[0]['vector'][2],-1)
         self.assertAlmostEqual(candidates[1]['vector'][2],1)
 
+    def test_native_nightstand_has_renderer_axis_but_no_access_face(self):
+        self.item.update(label='night_stand', asset='night_stand_0004')
+        info = {'asset':'night_stand_0004.obj',
+                'sha256':'7ce376009583803a91554993841e5b7dbb4b08a7a39dfaf85f1ba701623cd370',
+                'correctionDegreesXYZ':[0,0,0]}
+        original = deepcopy(self.item)
+        with patch('serverless.cloud_benchmark.front_soilie.asset_preview_info', return_value=info):
+            evidence = source_evidence(self.scene, self.item)
+        self.assertIsNone(evidence['vector'])
+        self.assertTrue(evidence['noFunctionalFrontVerified'])
+        self.assertFalse(evidence['semanticFrontVerified'])
+        self.assertEqual(evidence['rendererAxis']['vector'], [0,1])
+        self.assertEqual(evidence['nativeAssetPreview'], info)
+        self.assertEqual(self.item, original)
+        # A filename/category match cannot transfer the native observation to
+        # changed geometry or another import correction.
+        for field, value in [('sha256','other'),('correctionDegreesXYZ',[0,0,90]),
+                             ('asset','night_stand_0005.obj')]:
+            changed = dict(info, **{field:value})
+            with patch('serverless.cloud_benchmark.front_soilie.asset_preview_info', return_value=changed):
+                self.assertNotIn('noFunctionalFrontVerified', source_evidence(self.scene,self.item))
+
+    def test_nightstand_pose_remains_available_without_native_bytes(self):
+        self.item.update(label='night_stand', asset='night_stand_0004')
+        with patch('serverless.cloud_benchmark.front_soilie.asset_preview_info', return_value=None):
+            evidence = source_evidence(self.scene,self.item)
+            self.assertIsNone(evidence['vector'])
+            self.assertEqual(evidence['rendererAxis']['vector'],[0,1])
+            self.assertEqual(evidence['rendererAxis']['basis'],
+                             'Saved transform applied to corrected local +X')
+            self.assertNotIn('noFunctionalFrontVerified',evidence)
+            self.assertIsNone(evidence['nativeAssetPreview'])
+            self.item['corners'] = [[x,y,z] for x,y,z in
+                [(-1,-1,-1),(-1,-1,1),(-1,1,1),(-1,1,-1),(1,-1,-1),(1,-1,1),(1,1,1),(1,1,-1)]]
+            evidence = source_evidence(self.scene,self.item)
+            self.assertIsNone(evidence['rendererAxis']['vector'])
+            self.assertIn('disagree',evidence['rendererAxis']['basis'])
+
 
 if __name__ == '__main__':
     unittest.main()

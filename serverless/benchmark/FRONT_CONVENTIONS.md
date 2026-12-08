@@ -64,3 +64,15 @@ In **Check fronts**, locate the number in the original plan, then read the corre
 - **SOILIE-3D** saves the chosen asset, transform and ordered Blender box corners. Where the retained runtime contains the named OBJ and correction entry, **Inspect native asset** shows the mesh and how the proposed front relates to it. The preview identifies any ambiguity in applying the import and correction rotations. An original room render provides another visual check when it can be matched to that exact scene.
 
 Operator source records and generator labels are separate from the frozen reviewer image and rubric.
+
+### Nightstands and side tables
+
+**Placement heading** in the operator gallery shows how the generator rotated an object. On the frozen sheets, a cyan arrow identifies a functional face, such as the side from which a drawer opens. SOILIE can also use its canonical heading for a placement rule even when the mesh has no visible drawer. To test whether a nightstand faces the same way as its bed, compare their two saved headings.
+
+- All 80 SOILIE nightstands in the selected scenes use `night_stand_0004.obj`. Its saved heading agrees with the ordered box corners in every case. The retained mesh has a round top and four legs, with no visible drawer, door or handle distinguishing an access side. **Inspect native asset** opens that mesh.
+- All 196 LayoutGPT nightstands have an original category and yaw bound to the selected object. The predictions contain boxes without individual mesh identifiers. The gallery shows the signed model yaw and its bearing in the plan. [LayoutGPT mesh retrieval and rotation](https://github.com/UCSB-AI/LayoutGPT/blob/fc31954962553e5b65bf267a904a6930d50b1f5e/ATISS/scene_synthesis/utils.py)
+- The selected Infinigen scenes contain no object labelled nightstand. Their 240 side tables come from two factories that generate a tabletop on legs. The gallery preserves the side-table label and shows its root heading. Neither factory provides a drawer-opening direction.
+
+In SOILIE rooms with both objects, **Check fronts** gives the unsigned heading difference for each numbered bed. Zero degrees means that the nightstand and the bed's head-to-foot axis point the same way. The renderer used for the 10,000-room cohort oriented both objects relative to their nearest walls and omitted a bed–nightstand pair rule. In a room with two beds the gallery reports both angles because the saved layout does not designate a partner.
+
+In the December 8 cohort audit, 107 of the 10,000 rooms contained both objects (58 local bedrooms and 49 Lambda bedrooms). Of the 97 rooms containing exactly one bed and one nightstand, 40 had the same heading, 21 differed by 90°, and 36 differed by 180°. The other ten rooms each contained two beds. In eight of those ten rooms the beds themselves had different headings. The saved transforms and ordered box corners agreed to within 0.01° for all 224 beds and nightstands in the 107 rooms.

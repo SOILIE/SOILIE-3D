@@ -37,6 +37,16 @@ _LANDMARKS = {
         'assets/shelves/simple_desk.py',
         'Factory bakes a +90 degree Z rotation of the depth axis. A symmetric '
         'desk top alone does not establish a unique working edge.'),
+    'SidetableDeskFactory': (
+        'assets/shelves/simple_desk.py',
+        'Factory builds a square top and four symmetrically placed cylindrical '
+        'legs, then bakes a +90 degree Z rotation. This factory has no drawer, '
+        'door or handle branch and establishes no unique accessible face.'),
+    'SideTableFactory': (
+        'assets/tables/dining_table.py',
+        'Factory inherits TableDiningFactory and builds a square top with '
+        'straight, pedestal or square supports and optional stretchers. No '
+        'drawer, door or handle branch establishes a unique accessible face.'),
 }
 
 
@@ -58,9 +68,17 @@ def source_evidence(scene, item):
     if scene.get('model') not in ('infinigen', 'infinigen_controlled'):
         result['basis'] = 'Not an Infinigen scene'
         return result
-    if presentation_label(item.get('label', '')) not in FRONT_MEANINGS:
+    label = presentation_label(item.get('label', ''))
+    operator_only = label in ('side table', 'nightstand')
+    if label not in FRONT_MEANINGS and not operator_only:
         result['basis'] = 'No functional front asserted for this category'
         return result
+    if operator_only:
+        # A coordinate heading remains useful for audit overlays even when no
+        # functional front is asserted. Never promote it into the scored arrow.
+        result['rendererAxis'] = {'vector': None, 'basis': result['basis']}
+        result['basis'] = 'No functional front asserted for this category'
+        result['semanticFrontVerified'] = False
 
     # Source tags identify a factory, not an observed backrest/pillow location.
     factories = [match.group(1) for tag in item.get('sourceTags', [])
@@ -94,6 +112,10 @@ def source_evidence(scene, item):
             return result
     except (TypeError, ValueError, OverflowError):
         result['basis'] = 'Missing or invalid saved 4 by 4 root transform'
+        return result
+    if operator_only:
+        result['rendererAxis']['vector'] = [x / length, y / length]
+        result['axisTiltDegrees'] = math.degrees(math.atan2(abs(z), length))
         return result
     result['vector'] = [x / length, y / length]
     result['axisTiltDegrees'] = math.degrees(math.atan2(abs(z), length))
