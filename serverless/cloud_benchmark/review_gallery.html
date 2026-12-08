@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>SOILIE · Pair review</title>
+  <style>
+    :root { --ink: #243137; --muted: #637077; --line: #d5dcd9; --paper: #fff; --accent: #225b4d; --header-height: 64px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eaece8; color: var(--ink); font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    button, select, input { font: inherit; color: inherit; }
+    button, select, input[type="number"] { min-height: 36px; border: 1px solid #bdc8c2; background: var(--paper); border-radius: 5px; }
+    button { padding: 6px 11px; cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); background: #f0f5f1; }
+    button:disabled { opacity: .4; cursor: default; }
+    button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #458c78; outline-offset: 3px; }
+    select { padding: 5px 28px 5px 8px; max-width: 100%; }
+    .toolbar { position: sticky; top: 0; z-index: 10; background: #f8faf7f5; border-bottom: 1px solid #c4cec6; box-shadow: 0 3px 12px #2032280a; padding: 12px max(18px, calc((100% - 1480px) / 2)); }
+    .toolbar-top, .controls, .navigation, .field, .dialog-actions { display: flex; align-items: center; gap: 8px; }
+    .toolbar-top { justify-content: space-between; margin-bottom: 10px; gap: 12px; }
+    h1 { font-size: 18px; line-height: 1.2; margin: 0; font-weight: 650; letter-spacing: -.35px; }
+    .summary { color: var(--muted); font-size: 12px; margin-top: 3px; }
+    .controls { flex-wrap: wrap; gap: 8px 14px; }
+    .field { gap: 6px; }
+    .field > span { color: var(--muted); font-size: 12px; }
+    .navigation { margin-left: auto; gap: 5px; }
+    #jump { width: 62px; padding: 5px; text-align: center; appearance: textfield; }
+    #jump::-webkit-inner-spin-button { appearance: none; }
+    #position { min-width: 44px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+    #swap[aria-pressed="true"] { color: var(--accent); background: #e1eee7; border-color: #6a9988; }
+    .quiet { background: transparent; border-color: transparent; color: var(--muted); }
+    main { max-width: 1516px; margin: 0 auto; padding: 18px; }
+    #notice { padding: 50px 20px; text-align: center; color: var(--muted); }
+    #notice h2 { font-size: 20px; color: var(--ink); margin: 0 0 8px; }
+    #notice p { margin: 0 0 16px; }
+    #rail { position: relative; width: 100%; margin: 0 auto; }
+    .pair { position: absolute; left: 0; width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); box-shadow: 0 2px 6px #213a2e08; }
+    .pair.is-current { border-color: #739889; }
+    .pair-header { height: var(--header-height); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e3e8e4; }
+    .pair-heading { min-width: 0; }
+    .pair-title { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+    .pair-number { font-size: 15px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pair-id { color: var(--muted); font: 11px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .pair-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .pair-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .pair-actions button { font-size: 12px; min-height: 32px; padding: 5px 9px; }
+    .packet { display: block; position: relative; padding: 0; width: 100%; aspect-ratio: 1480 / 1146; border: 0; border-radius: 0; background: #f4f6f3; cursor: zoom-in; overflow: hidden; }
+    .packet:hover:not(:disabled) { background: #f4f6f3; }
+    .packet img { display: block; position: relative; width: 100%; height: auto; }
+    .packet-status { position: absolute; inset: 0; display: grid; place-content: center; gap: 6px; padding: 24px; text-align: center; color: var(--muted); font-size: 13px; }
+    .packet.loaded .packet-status { display: none; }
+    .packet.failed img { visibility: hidden; }
+    .packet.failed { cursor: pointer; }
+    .packet:focus-visible { outline-offset: -4px; }
+    dialog { width: min(1600px, calc(100vw - 28px)); height: calc(100dvh - 28px); padding: 0; border: 1px solid #b9c7bf; border-radius: 8px; color: var(--ink); background: #f3f5f1; box-shadow: 0 20px 90px #14281e40; }
+    dialog::backdrop { background: #10271ee0; }
+    .dialog-shell { height: 100%; display: flex; flex-direction: column; }
+    .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: #fafbf8; }
+    .dialog-header h2 { font-size: 15px; margin: 0; }
+    .dialog-subtitle { font-size: 12px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
+    .dialog-actions { flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+    #image-viewport { flex: 1; overflow: auto; padding: 16px; }
+    #full-image { display: block; width: 1480px; max-width: none; height: auto; margin: 0 auto; background: #fff; box-shadow: 0 2px 10px #10271e18; }
+    #image-viewport.fit #full-image { width: min(1480px, 100%); }
+    .message-controls { padding: 12px 16px; border-bottom: 1px solid var(--line); background: #f9faf7; }
+    #judge-text { flex: 1; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 20px; background: white; font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 2; user-select: text; }
+    #reference-dialog { height: auto; max-width: 640px; }
+    #reference-text { display: block; width: calc(100% - 32px); height: 160px; margin: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; resize: vertical; font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    [hidden] { display: none !important; }
+    @media (max-width: 740px) {
+      :root { --header-height: 96px; }
+      .toolbar { padding: 10px 12px; }
+      .toolbar-top { margin-bottom: 9px; }
+      .summary { font-size: 11px; }
+      .controls { gap: 8px; }
+      .field { flex: 1; min-width: 120px; }
+      .field select { width: 100%; }
+      .field > span { display: none; }
+      .navigation { margin-left: auto; }
+      main { padding: 12px 8px; }
+      .pair-header { align-items: stretch; flex-direction: column; justify-content: center; gap: 7px; padding: 8px 10px; }
+      .pair-actions { gap: 6px; }
+      .pair-actions button { min-height: 29px; padding: 3px 8px; }
+      .pair-title { gap: 7px; }
+      .pair-meta { font-size: 11px; }
+      .dialog-header { padding: 10px; flex-wrap: wrap; gap: 8px; }
+      .dialog-actions { gap: 5px; }
+      dialog { width: calc(100vw - 12px); height: calc(100dvh - 12px); }
+      #image-viewport { padding: 8px; }
+      #judge-text { padding: 12px; font-size: 12px; }
+    }
+    @media (prefers-reduced-motion: no-preference) { button { transition: background-color .1s, border-color .1s; } }
+  </style>
+</head>
+<body>
+  <header class="toolbar" id="toolbar">
+    <div class="toolbar-top">
+      <div><h1>Pair packets</h1><div class="summary" id="summary">Loading pair index…</div></div>
+      <button id="close-viewer" class="quiet" title="Stop the local review server">Close viewer</button>
+    </div>
+    <div class="controls" id="controls">
+      <label class="field"><span>Room</span><select id="room" aria-label="Filter by room"><option value="">All rooms</option><option value="bedroom">Bedroom</option><option value="living_room">Living room</option></select></label>
+      <label class="field"><span>Group</span><select id="baseline" aria-label="Filter by baseline group"><option value="">All baseline groups</option><option value="layoutgpt">LayoutGPT</option><option value="infinigen_controlled">Infinigen controlled</option></select></label>
+      <button id="swap" aria-pressed="false" title="Switch the actual source order in every packet">Swap A / B</button>
+      <select id="view-size" aria-label="Packet display size"><option value="whole">Fit whole pair</option><option value="width">Fit width</option></select>
+      <nav class="navigation" aria-label="Pair navigation">
+        <button id="previous" aria-label="Previous pair" title="Previous pair (left arrow)">←</button>
+        <label class="sr-only" for="jump">Go to pair number in filtered results</label><input id="jump" type="number" min="1" value="1" inputmode="numeric" aria-describedby="position">
+        <span id="position">/ —</span>
+        <button id="next" aria-label="Next pair" title="Next pair (right arrow)">→</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <div id="notice" role="status"><p>Loading pair index…</p></div>
+    <div id="rail" role="list" aria-label="Anonymous pair packets"></div>
+  </main>
+  <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
+  <dialog id="image-dialog" aria-labelledby="image-title">
+    <div class="dialog-shell">
+      <header class="dialog-header"><div><h2 id="image-title">Full-size packet</h2><div id="image-reference" class="dialog-subtitle"></div></div><div class="dialog-actions"><button id="image-scale" aria-pressed="false">Fit width</button><button id="image-close" autofocus>Close image</button></div></header>
+      <div id="image-viewport" tabindex="0" aria-label="Full-size packet, scroll to inspect"><img id="full-image" width="1480" height="1146" alt=""></div>
+    </div>
+  </dialog>
+  <dialog id="message-dialog" aria-labelledby="message-title">
+    <div class="dialog-shell">
+      <header class="dialog-header"><div><h2 id="message-title">Exact judge text</h2><div id="message-reference" class="dialog-subtitle"></div></div><button id="message-close" autofocus>Close text</button></header>
+      <div class="message-controls"><label class="field"><span>Dimension</span><select id="profile" aria-label="Judge dimension"></select></label></div>
+      <pre id="judge-text" tabindex="0" aria-label="Exact judge message"></pre>
+    </div>
+  </dialog>
+  <dialog id="reference-dialog" aria-labelledby="reference-title">
+    <header class="dialog-header"><h2 id="reference-title">Select and copy the pair reference</h2><button id="reference-close">Close reference</button></header>
+    <textarea id="reference-text" readonly aria-label="Stable pair reference"></textarea>
+  </dialog>
+  <script>
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const roomNames = { bedroom: 'Bedroom', living_room: 'Living room' };
+    const groupNames = { layoutgpt: 'LayoutGPT', infinigen_controlled: 'Infinigen controlled' };
+    const initial = new URLSearchParams(location.hash.slice(1));
+    const state = { pairs: [], filtered: [], current: 0, order: initial.get('order') === '1' ? 1 : 0, cards: new Map(), stride: 1, loaded: false, closed: false, textPair: null, textRequest: null };
+    let frame = 0;
+    let layoutWidth = 0;
+    const gap = 16;
+    const imageUrl = id => `api/image/${encodeURIComponent(id)}/${state.order}`;
+    const pairReference = pair => `${pair.id} · order ${state.order + 1}`;
+
+    function node(tag, className, text) {
+      const result = document.createElement(tag);
+      if (className) result.className = className;
+      if (text !== undefined) result.textContent = text;
+      return result;
+    }
+
+    function announce(text) { $('announcement').textContent = text; }
+
+    function updateReference(pair) {
+      if (!pair) return;
+      const hash = new URLSearchParams({ pair: pair.id, order: String(state.order) });
+      if ($('room').value) hash.set('room', $('room').value);
+      if ($('baseline').value) hash.set('baseline', $('baseline').value);
+      history.replaceState(null, '', `${location.pathname}${location.search}#${hash}`);
+    }
+
+    function updateNavigation() {
+      const count = state.filtered.length;
+      $('previous').disabled = !count || state.current === 0;
+      $('next').disabled = !count || state.current === count - 1;
+      $('jump').disabled = !count;
+      $('jump').max = String(count);
+      if (document.activeElement !== $('jump')) $('jump').value = count ? String(state.current + 1) : '';
+      $('position').textContent = `/ ${count}`;
+      $('summary').textContent = `${count} of ${state.pairs.length} pairs · 3 views per source · ← → navigate`;
+      $('swap').setAttribute('aria-pressed', String(state.order === 1));
+      $('swap').title = `Showing order ${state.order + 1}. Switch the actual A / B source order in every packet.`;
+      state.cards.forEach((card, index) => card.classList.toggle('is-current', index === state.current));
+    }
+
+    function disposeCard(card) {
+      // Stop unneeded offscreen transfers; only nearby complete packets stay mounted.
+      const image = card.querySelector('img');
+      image.onload = image.onerror = null;
+      image.removeAttribute('src');
+      card.remove();
+    }
+
+    function clearCards() { state.cards.forEach(disposeCard); state.cards.clear(); }
+
+    function createCard(pair, index) {
+      const card = node('article', 'pair');
+      card.dataset.pairId = pair.id;
+      card.dataset.index = String(index);
+      card.setAttribute('role', 'listitem');
+      card.setAttribute('aria-posinset', String(index + 1));
+      card.setAttribute('aria-setsize', String(state.filtered.length));
+      const header = node('header', 'pair-header');
+      const heading = node('div', 'pair-heading');
+      const title = node('div', 'pair-title');
+      title.append(node('span', 'pair-number', `Pair ${String(index + 1).padStart(3, '0')}`));
+      const reference = node('span', 'pair-id', pair.id);
+      reference.title = pair.id;
+      title.append(reference);
+      heading.append(title, node('div', 'pair-meta', `${roomNames[pair.roomType] || pair.roomType} · ${groupNames[pair.baseline] || pair.baseline} · Order ${state.order + 1}`));
+      const actions = node('div', 'pair-actions');
+      const full = node('button', 'full-size', 'Full size');
+      full.setAttribute('aria-label', `Open full-size packet for pair ${index + 1}`);
+      full.onclick = () => openImage(pair, index);
+      const text = node('button', 'judge-message', 'Judge text');
+      text.setAttribute('aria-label', `Read exact judge text for pair ${index + 1}`);
+      text.disabled = !$('profile').options.length;
+      text.onclick = () => openMessage(pair);
+      const copy = node('button', 'copy-reference', 'Copy reference');
+      copy.setAttribute('aria-label', `Copy stable reference for pair ${index + 1}`);
+      copy.onclick = async () => {
+        const reference = `Pair ID: ${pair.id}\nRoom type: ${pair.roomType}\nBaseline group: ${pair.baseline}\nNeutral side order: ${state.order + 1} of 2`;
+        try { await navigator.clipboard.writeText(reference); copy.textContent = 'Copied'; announce('Stable pair reference copied.'); }
+        catch {
+          $('reference-text').value = reference;
+          $('reference-dialog').showModal();
+          $('reference-text').focus();
+          $('reference-text').select();
+          announce('Select and copy the stable pair reference.');
+        }
+      };
+      actions.append(full, text, copy);
+      header.append(heading, actions);
+      const packet = node('button', 'packet');
+      packet.setAttribute('aria-label', `Enlarge pair ${index + 1}: anonymous sources A and B, three views each`);
+      const status = node('span', 'packet-status', 'Loading packet…');
+      const image = node('img');
+      image.width = 1480;
+      image.height = 1146;
+      image.alt = `Pair ${index + 1}. Anonymous source A and source B, with three diagram views per source.`;
+      image.decoding = 'async';
+      image.fetchPriority = index === state.current ? 'high' : 'low';
+      image.onload = () => { packet.classList.remove('failed'); packet.classList.add('loaded'); };
+      image.onerror = () => { packet.classList.add('failed'); status.textContent = 'Packet could not load. Click to retry.'; };
+      packet.onclick = () => {
+        if (packet.classList.contains('failed')) { packet.classList.remove('failed'); status.textContent = 'Loading packet…'; image.src = imageUrl(pair.id); }
+        else openImage(pair, index);
+      };
+      packet.append(status, image);
+      card.append(header, packet);
+      image.src = imageUrl(pair.id);
+      return card;
+    }
+
+    function renderWindow() {
+      frame = 0;
+      if (!state.loaded || state.closed || !state.filtered.length) return;
+      const railTop = $('rail').getBoundingClientRect().top + window.scrollY;
+      const toolbarHeight = $('toolbar').getBoundingClientRect().height;
+      const localTop = Math.max(0, window.scrollY + toolbarHeight - railTop);
+      // Include the eight-pixel gutter plus subpixel scroll rounding in the active row.
+      const first = Math.min(state.filtered.length - 1, Math.floor((localTop + 9) / state.stride));
+      const last = Math.min(state.filtered.length - 1, Math.floor((window.scrollY + innerHeight - railTop) / state.stride));
+      // Two packets of overscan in each direction gives natural scrolling without 480 image elements.
+      const start = Math.max(0, first - 2);
+      const end = Math.min(state.filtered.length - 1, Math.max(first, last) + 2);
+      for (const [index, card] of state.cards) {
+        if (index < start || index > end) { disposeCard(card); state.cards.delete(index); }
+      }
+      for (let index = start; index <= end; index++) {
+        if (!state.cards.has(index)) {
+          const card = createCard(state.filtered[index], index);
+          state.cards.set(index, card);
+          // Keep tab and screen-reader order equal to visual order when scrolling backward.
+          const following = [...$('rail').children].find(child => Number(child.dataset.index) > index);
+          $('rail').insertBefore(card, following || null);
+        }
+        state.cards.get(index).style.top = `${index * state.stride}px`;
+      }
+      if (state.current !== first) { state.current = first; updateReference(state.filtered[first]); }
+      updateNavigation();
+    }
+
+    function scheduleRender() { if (!frame) frame = requestAnimationFrame(renderWindow); }
+
+    function layout(keepPosition = true) {
+      if (!state.loaded || state.closed) return;
+      const headerHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height'));
+      const mainStyle = getComputedStyle($('main'));
+      const availableWidth = $('main').clientWidth - parseFloat(mainStyle.paddingLeft) - parseFloat(mainStyle.paddingRight);
+      const availableHeight = innerHeight - $('toolbar').getBoundingClientRect().height - parseFloat(mainStyle.paddingTop) - parseFloat(mainStyle.paddingBottom);
+      // Fit the complete six-view packet and its header, rather than cropping the last views.
+      const fittedWidth = Math.max(1, (availableHeight - headerHeight - 2) * 1480 / 1146 + 2);
+      const fitWholePair = $('view-size').value === 'whole';
+      $('rail').style.width = `${Math.min(availableWidth, fitWholePair ? fittedWidth : availableWidth)}px`;
+      const width = $('rail').clientWidth;
+      state.stride = headerHeight + (width - 2) * 1146 / 1480 + 2 + gap;
+      // A short last packet must still be able to reach the toolbar on narrow screens.
+      const tail = Math.max(0, innerHeight - $('toolbar').getBoundingClientRect().height - (state.stride - gap) - 8);
+      $('rail').style.height = `${Math.max(0, state.filtered.length * state.stride - gap + (state.filtered.length ? tail : 0))}px`;
+      const changed = layoutWidth !== width;
+      layoutWidth = width;
+      if (changed && keepPosition && state.filtered.length) goTo(state.current);
+      else scheduleRender();
+    }
+
+    function goTo(index) {
+      if (!state.filtered.length) return;
+      state.current = Math.max(0, Math.min(state.filtered.length - 1, index));
+      updateReference(state.filtered[state.current]);
+      const railTop = $('rail').getBoundingClientRect().top + window.scrollY;
+      window.scrollTo({ top: Math.max(0, railTop + state.current * state.stride - $('toolbar').getBoundingClientRect().height - 8), behavior: 'instant' });
+      renderWindow();
+    }
+
+    function applyFilters(preferredId) {
+      state.filtered = state.pairs.filter(pair => (!$('room').value || pair.roomType === $('room').value) && (!$('baseline').value || pair.baseline === $('baseline').value));
+      state.current = Math.max(0, state.filtered.findIndex(pair => pair.id === preferredId));
+      clearCards();
+      $('notice').hidden = state.filtered.length > 0;
+      if (!state.filtered.length) {
+        $('notice').replaceChildren(node('h2', '', 'No matching pairs'), node('p', '', 'Choose another room or baseline group.'));
+        const reset = node('button', '', 'Reset filters');
+        reset.onclick = () => { $('room').value = ''; $('baseline').value = ''; applyFilters(); };
+        $('notice').append(reset);
+      }
+      layout(false);
+      goTo(state.current);
+      updateNavigation();
+    }
+
+    function openImage(pair, index) {
+      $('image-title').textContent = `Pair ${index + 1} · Full-size packet`;
+      $('image-reference').textContent = pairReference(pair);
+      $('full-image').alt = `Full-size anonymous pair packet ${pair.id}, order ${state.order + 1}`;
+      $('full-image').src = imageUrl(pair.id);
+      $('image-viewport').classList.remove('fit');
+      $('image-scale').textContent = 'Fit width';
+      $('image-scale').setAttribute('aria-pressed', 'false');
+      $('image-dialog').showModal();
+      $('image-viewport').scrollTo(0, 0);
+    }
+
+    async function loadMessage() {
+      state.textRequest?.abort();
+      const controller = new AbortController();
+      state.textRequest = controller;
+      $('judge-text').textContent = 'Loading exact judge text…';
+      $('judge-text').setAttribute('aria-busy', 'true');
+      try {
+        const response = await fetch(`api/message/${encodeURIComponent(state.textPair.id)}/${state.order}/${encodeURIComponent($('profile').value)}`, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const text = await response.text();
+        if (!controller.signal.aborted) { $('judge-text').textContent = text; $('judge-text').scrollTop = 0; }
+      } catch (error) {
+        if (error.name !== 'AbortError') $('judge-text').textContent = `Could not load judge text (${error.message}). Choose a dimension to retry.`;
+      } finally { if (!controller.signal.aborted) $('judge-text').setAttribute('aria-busy', 'false'); }
+    }
+
+    function openMessage(pair) {
+      state.textPair = pair;
+      $('message-reference').textContent = pairReference(pair);
+      $('message-dialog').showModal();
+      loadMessage();
+    }
+
+    async function initialize() {
+      $('notice').replaceChildren(node('p', '', 'Loading pair index…'));
+      try {
+        const response = await fetch('api/pairs', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (state.closed) return;
+        if (!Array.isArray(data.pairs) || data.pairs.some(pair => typeof pair.id !== 'string')) throw new Error('Invalid pair index');
+        state.pairs = data.pairs;
+        $('profile').replaceChildren();
+        for (const profile of data.profiles || []) {
+          const option = node('option', '', profile.label || profile.id);
+          option.value = profile.id;
+          $('profile').append(option);
+        }
+        for (const id of ['room', 'baseline']) {
+          if ([...$(id).options].some(option => option.value === initial.get(id))) $(id).value = initial.get(id);
+        }
+        state.loaded = true;
+        applyFilters(initial.get('pair'));
+      } catch (error) {
+        $('summary').textContent = 'Pair index unavailable';
+        $('notice').replaceChildren(node('h2', '', 'Could not load the pair index'), node('p', '', error.message));
+        const retry = node('button', '', 'Try again');
+        retry.onclick = initialize;
+        $('notice').append(retry);
+      }
+    }
+
+    $('previous').onclick = () => goTo(state.current - 1);
+    $('next').onclick = () => goTo(state.current + 1);
+    $('jump').addEventListener('change', () => {
+      const value = Number($('jump').value);
+      if (Number.isFinite(value) && value >= 1) goTo(Math.round(value) - 1);
+      $('jump').value = state.filtered.length ? String(state.current + 1) : '';
+    });
+    for (const id of ['room', 'baseline']) $(id).onchange = () => applyFilters(state.filtered[state.current]?.id);
+    $('view-size').onchange = () => layout();
+    $('swap').onclick = () => {
+      state.order = 1 - state.order;
+      clearCards();
+      updateReference(state.filtered[state.current]);
+      renderWindow();
+      announce(`Showing packet order ${state.order + 1}. Sources A and B have switched sides.`);
+    };
+    $('profile').onchange = loadMessage;
+    $('image-close').onclick = () => $('image-dialog').close();
+    $('message-close').onclick = () => $('message-dialog').close();
+    $('reference-close').onclick = () => $('reference-dialog').close();
+    $('message-dialog').addEventListener('close', () => { state.textRequest?.abort(); state.textPair = null; });
+    $('image-dialog').addEventListener('close', () => $('full-image').removeAttribute('src'));
+    $('image-scale').onclick = () => {
+      const fit = $('image-viewport').classList.toggle('fit');
+      $('image-scale').textContent = fit ? 'Actual size · 100%' : 'Fit width';
+      $('image-scale').setAttribute('aria-pressed', String(fit));
+    };
+    $('close-viewer').onclick = async () => {
+      $('close-viewer').disabled = true;
+      try {
+        const response = await fetch('api/close', { method: 'POST', cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        state.closed = true;
+        clearCards();
+        $('rail').style.height = '0px';
+        $('controls').hidden = true;
+        $('notice').hidden = false;
+        $('notice').replaceChildren(node('h2', '', 'Viewer closed'), node('p', '', 'The local review server has stopped. You can close this tab.'));
+        $('summary').textContent = 'Local session ended';
+        $('close-viewer').textContent = 'Closed';
+        window.scrollTo(0, 0);
+      } catch (error) { $('close-viewer').disabled = false; announce(`Could not close the viewer: ${error.message}`); }
+    };
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.closed || $('image-dialog').open || $('message-dialog').open || $('reference-dialog').open) return;
+      if (event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); goTo(state.current + (event.key === 'ArrowRight' ? 1 : -1)); }
+    });
+    window.addEventListener('scroll', scheduleRender, { passive: true });
+    new ResizeObserver(() => layout()).observe($('rail'));
+    new ResizeObserver(() => layout()).observe($('toolbar'));
+    window.addEventListener('resize', () => layout());
+    initialize();
+  </script>
+</body>
+</html>

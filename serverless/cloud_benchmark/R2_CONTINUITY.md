@@ -237,3 +237,23 @@ From the SOILIE-3D repository root, the prepared cohort launcher supplies the ex
 The watcher never launches a judge, writes R2, or shows room scores. It loads the compact independently hash-pinned assignment index once, then refreshes three paginated marker-key listings every 15 seconds. `Judgments saved`, both-orientation comparisons, fully judged pairs, four condition/room groups and five dimensions describe saved checkpoint coverage; the final answer/provenance audit remains separate. Reserved, capture-waiting and terminal unscored counts are unique assignments. Up to three pending reservations show neutral identity/group/profile and time since reservation, without asserting that a child is still live or estimating internal reasoning progress.
 
 Use **Q** to quit directly, or **Ctrl+C**. The keyboard is checked nonblockingly between R2 refreshes; raw ETX input is also accepted when a Windows terminal forwards Ctrl+C as a character. Normal cursor, console mode and screen are restored on exit. The alternate screen redraws the same width-aware rows without appending frames. Narrow/short windows clip or reduce detail and recommend resizing rather than wrapping or scrolling. A transient R2 error retains the last complete scan and retries quietly. `--once` on the Python CLI prints one plain snapshot; non-TTY output automatically uses that mode. No credential value or service exception payload is printed.
+
+### Browse the frozen reviewer packets
+
+Open the private gallery from the prepared workstation in PowerShell.
+
+```powershell
+& .\.codex\Browse-ReviewPackets.ps1
+```
+
+From another checkout with access to the private bucket, supply the preparation receipt and R2 credential file.
+
+```powershell
+python -B -m serverless.cloud_benchmark.review_gallery --receipt $PreparationReceipt --credentials $CredentialPath
+```
+
+Scroll through one card per pair, use the left and right arrows, or enter a pair number. The room and baseline filters narrow the list. **Fit whole pair** shows all six views at once. Click the packet for its original resolution.
+
+**Swap A / B** opens the other frozen presentation. Each side contains a plan, an oblique view and a 3D bird’s-eye view of one room. **Judge text** shows the exact instructions and case evidence for the selected dimension and side order. **Copy reference** gives you the stable pair ID, room type, comparison group and side order to use when reporting an issue. The gallery controls and filter labels are visible only to the person browsing.
+
+The gallery verifies each displayed PNG against its sealed checksum and keeps a bounded image cache in memory. The server listens on the loopback interface and sends private packets on demand with browser caching disabled. **Close viewer** stops the server. Browsing leaves study progress untouched.
