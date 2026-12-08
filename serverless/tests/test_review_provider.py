@@ -128,6 +128,94 @@ class ReviewProviderTests(unittest.TestCase):
         p, row, reviewer, packet, receipt, answer = values
         validate_execution_artifacts(self.root, p, row, reviewer, packet, receipt, answer)
 
+    def subagent_capture(self):
+        """Clearly synthetic runtime fixture; never evidence of a real launch."""
+        import base64
+        from serverless.cloud_benchmark.review_agent_packet import launcher_message
+        p, row, reviewer, packet, old, answer = self.capture()
+        apply_review_config(p, select_review_config('codex-subagent', 'GPT-6.2 Astra', 'max'))
+        workspace = self.root / 'execution/a'
+        raw = (workspace / 'raw-response.txt').read_bytes()
+        image = (workspace / 'pair.png').read_bytes()
+        message = (workspace / 'message.txt').read_text(encoding='utf-8')
+        neutral = (json.dumps({'message': message, 'imagePngBase64': base64.b64encode(image).decode('ascii'),
+                              'messageSha256': digest(message.encode()), 'imageSha256': digest(image)},
+                             sort_keys=True) + '\n').encode()
+        packet_path = str(self.root / ('f' * 32) / 'packet.json')
+        launcher = launcher_message(packet_path, digest(neutral)).encode()
+        (workspace / 'launcher-message.txt').write_bytes(launcher)
+        (workspace / 'ui-evidence.json').unlink()
+        context_id = '01234567-89ab-cdef-0123-456789abcdef'
+        task_id = 'f' * 32
+        evidence = {'schemaVersion': 1, 'source': 'collector-runtime-trace', 'taskId': task_id,
+                    'contextId': context_id, 'parentContextId': 'synthetic-parent', 'turnId': 'synthetic-turn',
+                    'agentPath': '/root/' + task_id,
+                    'spawn': {'tool': 'collaboration.spawn_agent', 'model': 'gpt-6.2-astra',
+                              'reasoningEffort': 'max', 'forkTurns': 'none', 'messageSha256': digest(launcher),
+                              'messageHashSource': 'collector-launch-input'},
+                    'runtime': {'model': 'gpt-6.2-astra', 'effort': 'max', 'turnCount': 1},
+                    'attachment': {'tool': 'functions.exec', 'toolCallCount': 1, 'imageSha256': digest(image),
+                                   'messageSha256': digest(message.encode()), 'packetSha256': digest(neutral),
+                                   'toolCallSha256': '1' * 64, 'toolResultSha256': '2' * 64},
+                    'final': {'rawSha256': digest(raw), 'sourceEventSha256': '3' * 64}, 'delegated': False,
+                    'provenance': {'spawnCallSha256': '4' * 64, 'spawnResultSha256': '5' * 64,
+                                   'runtimeContextSha256': '6' * 64}}
+        evidence_raw = json.dumps(evidence).encode()
+        (workspace / 'runtime-evidence.json').write_bytes(evidence_raw)
+        receipt = {**old, 'model': p['model'], 'provider': 'codex-subagent', 'runner': 'codex isolated-subagent',
+                   'declaredExecution': deepcopy(p['reviewExecution']['declared']),
+                   'observedExecution': {'provider': 'codex-subagent', 'model': 'gpt-6.2-astra',
+                        'reasoningEffort': 'max', 'forkTurns': 'none', 'delegated': False,
+                        'source': 'collector-runtime-trace', 'backendAlias': None, 'evidenceSha256': digest(evidence_raw)},
+                   'taskId': task_id, 'threadId': context_id, 'packetPath': packet_path,
+                   'packetSha256': digest(neutral), 'launcherMessageSha256': digest(launcher),
+                   'protocolSha256': digest(p), 'manifestSha256': '7' * 64,
+                   'toolUseObserved': True, 'toolPolicy': 'neutral-packet-acquisition-only', 'delegationObserved': False,
+                   'instructionDelivery': {**provider.SUBAGENT_DELIVERY, 'requestedRubricTextSha256': reviewer['systemPromptHash']}}
+        for name, value in (('protocol.json', p), ('protocol-sha256.json', {'sha256': digest(p)}),
+                            ('preflight.json', {'passed': True, 'protocolSha256': digest(p),
+                                                'packetIndexSha256': digest({'a': packet})})):
+            (self.root / name).write_bytes(json.dumps(value).encode())
+        return p, row, reviewer, packet, receipt, answer
+
+    def test_isolated_subagent_runtime_fixture_validates_and_counts_without_work_ui(self):
+        values = self.subagent_capture()
+        self.assertEqual(4, values[0]['reviewExecution']['schemaVersion'])
+        self.validate(values)
+        record(self.root, 'a', values[5], values[4])
+        self.assertEqual(1, full_results(self.root)['responses'])
+
+    def test_subagent_rejects_changed_model_effort_inheritance_delegation_or_attachment(self):
+        values = self.subagent_capture()
+        path = self.root / 'execution/a/runtime-evidence.json'
+        original = json.loads(path.read_bytes())
+        for section, field, replacement in (
+            ('spawn', 'forkTurns', 'all'), ('spawn', 'model', 'gpt-6-luna'),
+            ('runtime', 'effort', 'high'), ('runtime', 'turnCount', 2),
+            ('attachment', 'toolCallCount', 2), ('attachment', 'imageSha256', '0' * 64),
+            ('final', 'rawSha256', '0' * 64),
+        ):
+            changed = deepcopy(original)
+            changed[section][field] = replacement
+            path.write_bytes(json.dumps(changed).encode())
+            values[4]['observedExecution']['evidenceSha256'] = digest(path.read_bytes())
+            with self.subTest(section=section, field=field), self.assertRaises(ValueError):
+                self.validate(values)
+        changed = deepcopy(original)
+        changed['delegated'] = True
+        path.write_bytes(json.dumps(changed).encode())
+        values[4]['observedExecution']['evidenceSha256'] = digest(path.read_bytes())
+        with self.assertRaises(ValueError):
+            self.validate(values)
+
+    def test_subagent_does_not_accept_work_receipt_or_invented_backend_alias(self):
+        values = self.subagent_capture()
+        for field, replacement in (('provider', 'chatgpt'), ('source', 'visible-ui'), ('backendAlias', 'pretend-snapshot')):
+            changed = deepcopy(values)
+            changed[4]['observedExecution'][field] = replacement
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.validate(changed)
+
     def test_legacy_protocol_representation_is_unchanged(self):
         p = {"model": "gpt-5.6-sol", "reasoningEffort": "xhigh", "reviewers": []}
         old = deepcopy(p)

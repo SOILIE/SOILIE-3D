@@ -224,7 +224,7 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--catalog', type=Path, help='Explicit audited expanded catalog for a new inventory review')
-    parser.add_argument("--provider", choices=("chatgpt",), help="Explicit provider for a new campaign only")
+    parser.add_argument("--provider", choices=("chatgpt", "codex-subagent"), help="Explicit provider for a new campaign only")
     parser.add_argument("--model", help="Requested family: GPT-6 Astra or GPT-6.2 Astra (backend alias is not inferred)")
     parser.add_argument("--effort", help="Explicit reasoning effort for a new campaign only")
     args = parser.parse_args()

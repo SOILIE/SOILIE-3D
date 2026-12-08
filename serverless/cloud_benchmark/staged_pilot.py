@@ -521,7 +521,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     parser.add_argument('--version', choices=(VERSION, 'functional-use-v2'), default=VERSION)
     parser.add_argument('--previous', type=Path)
-    parser.add_argument("--provider", choices=("chatgpt",), help="Explicit provider for a new campaign only")
+    parser.add_argument("--provider", choices=("chatgpt", "codex-subagent"), help="Explicit provider for a new campaign only")
     parser.add_argument("--model", help="Requested family: GPT-6 Astra or GPT-6.2 Astra (backend alias is not inferred)")
     parser.add_argument("--effort", help="Explicit reasoning effort for a new campaign only")
     args = parser.parse_args()

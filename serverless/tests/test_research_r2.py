@@ -193,6 +193,234 @@ class ResearchStorageTests(unittest.TestCase):
 
 
 class WorkIngestionTests(ReviewProviderTests):
+    def reserve_fixture(self, vault, receipt, assignment_id='a'):
+        """Synthetic reservation/archive only; no real dispatch is represented."""
+        import base64
+        from serverless.cloud_benchmark.review_r2 import sha
+        message = (self.root / 'execution/a/message.txt').read_text(encoding='utf-8')
+        image = (self.root / 'execution/a/pair.png').read_bytes()
+        neutral = (json.dumps({'message': message, 'imagePngBase64': base64.b64encode(image).decode('ascii'),
+                              'messageSha256': sha(message.encode()), 'imageSha256': sha(image)},
+                             sort_keys=True) + '\n').encode()
+        archive_key = vault.prefix + 'agent-deliveries/' + assignment_id + '/packet.json'
+        vault.put(archive_key, neutral)
+        reservation = {'schemaVersion': 1, 'owner': vault.owner, 'assignmentId': assignment_id,
+                       'protocolSha256': receipt['protocolSha256'], 'manifestSha256': receipt['manifestSha256'],
+                       'taskName': receipt['taskId'], 'packetPath': receipt['packetPath'],
+                       'packetSha256': receipt['packetSha256'], 'packetArchiveKey': archive_key,
+                       'launcherMessageSha256': receipt['launcherMessageSha256'],
+                       'model': 'gpt-6.2-astra', 'reasoningEffort': 'max', 'forkTurns': 'none'}
+        vault.put(vault.prefix + 'agent-dispatches/' + assignment_id + '/reservation.json',
+                  json.dumps(reservation, sort_keys=True).encode())
+
+    def test_subagent_fixture_ingests_idempotently_with_unique_task_context_binding(self):
+        from serverless.cloud_benchmark.review_r2 import ingest
+        from serverless.cloud_benchmark.staged_pilot import digest
+        protocol, row, reviewer, packet, receipt, answer = self.subagent_capture()
+        protocol.update(stage='full_counterbalanced', fullCampaignAuthorized=True)
+        for path, document in (
+            ('protocol.json', protocol), ('protocol-sha256.json', {'sha256': digest(protocol)}),
+            ('diagram-audit.json', {'passed': True, 'protocolSha256': digest(protocol)}),
+            ('preflight.json', {'passed': True, 'protocolSha256': digest(protocol),
+                                'packetIndexSha256': digest({'a': packet})}),
+        ):
+            (self.root / path).write_bytes(json.dumps(document).encode())
+        fake = MemoryR2()
+        vault = Vault(fake, digest(protocol), 'owner-123')
+        vault.seal(self.root)
+        receipt['protocolSha256'] = digest(protocol)
+        receipt['manifestSha256'] = hashlib.sha256(fake.values['soilie3d-publication-work', vault.prefix + 'sealed.json']).hexdigest()
+        self.reserve_fixture(vault, receipt)
+        with patch('serverless.cloud_benchmark.review_r2.vault_for', return_value=vault):
+            ingest(self.root, 'a', answer, receipt)
+            ingest(self.root, 'a', answer, receipt)
+        self.reserve_fixture(vault, receipt, 'different-assignment')
+        with self.assertRaisesRegex(ValueError, 'Immutable'):
+            vault.claim_subagent_execution('different-assignment', receipt)
+        restored = self.root / 'subagent-restored'
+        vault.restore(restored)
+        self.assertEqual((self.root / 'responses/a.json').read_bytes(), (restored / 'responses/a.json').read_bytes())
+        self.assertTrue((restored / 'execution/a/runtime-evidence.json').exists())
+        self.assertFalse((restored / 'execution/a/ui-evidence.json').exists())
+
+    def test_finalize_subagent_builds_receipt_and_retains_bad_raw_before_validation(self):
+        from serverless.cloud_benchmark.review_r2 import finalize_subagent, sha
+        from serverless.cloud_benchmark.staged_pilot import digest
+        protocol, row, reviewer, packet, receipt, answer = self.subagent_capture()
+        protocol.update(stage='full_counterbalanced', fullCampaignAuthorized=True)
+        for name, value in (
+            ('protocol.json', protocol), ('protocol-sha256.json', {'sha256': digest(protocol)}),
+            ('diagram-audit.json', {'passed': True, 'protocolSha256': digest(protocol)}),
+            ('preflight.json', {'passed': True, 'protocolSha256': digest(protocol),
+                                'packetIndexSha256': digest({'a': packet})}),
+        ):
+            (self.root / name).write_bytes(json.dumps(value).encode())
+        captures = self.root / 'extractor-output'
+        captures.mkdir()
+        for name in ('raw-response.txt', 'runtime-evidence.json', 'launcher-message.txt'):
+            source = self.root / 'execution/a' / name
+            (captures / name).write_bytes(source.read_bytes())
+            source.unlink()
+        for invalid_raw in (True, False):
+            fake = MemoryR2()
+            vault = Vault(fake, digest(protocol), 'owner-123')
+            vault.seal(self.root)
+            receipt['protocolSha256'] = digest(protocol)
+            receipt['manifestSha256'] = sha(fake.values['soilie3d-publication-work', vault.prefix + 'sealed.json'])
+            self.reserve_fixture(vault, receipt)
+            collector = self.root / ('collector-' + str(invalid_raw))
+            original = (captures / 'raw-response.txt').read_bytes()
+            if invalid_raw:
+                (captures / 'raw-response.txt').write_bytes(b'{invalid model output')
+                with self.assertRaises(ValueError):
+                    finalize_subagent(vault, collector, 'a', receipt['manifestSha256'], captures,
+                                      receipt['packetPath'], receipt['packetSha256'])
+                raw_key = vault.prefix + 'capture-bytes/a/' + sha(b'{invalid model output')
+                self.assertEqual(b'{invalid model output', fake.values['soilie3d-publication-work', raw_key])
+                self.assertFalse((collector / 'responses/a.json').exists())
+                (captures / 'raw-response.txt').write_bytes(original)
+            else:
+                result = finalize_subagent(vault, collector, 'a', receipt['manifestSha256'], captures,
+                                          receipt['packetPath'], receipt['packetSha256'])
+                self.assertTrue(result['validatedCheckpoint'])
+                saved = json.loads((collector / 'responses/a.json').read_bytes())
+                self.assertEqual(receipt['taskId'], saved['receipt']['taskId'])
+                self.assertEqual('codex-subagent', saved['receipt']['provider'])
+                self.assertEqual(result, finalize_subagent(vault, collector, 'a', receipt['manifestSha256'], captures,
+                                                          receipt['packetPath'], receipt['packetSha256']))
+
+    def test_single_packet_open_restores_exact_delivery_and_interrupted_captures(self):
+        from serverless.cloud_benchmark.review_r2 import sha
+        from serverless.cloud_benchmark.staged_pilot import digest
+        protocol, row, reviewer, packet, receipt, answer = self.capture(model='GPT-6.2 Astra')
+        protocol.update(stage='full_counterbalanced', fullCampaignAuthorized=True)
+        for name, document in (
+            ('protocol.json', protocol), ('protocol-sha256.json', {'sha256': digest(protocol)}),
+            ('diagram-audit.json', {'passed': True, 'protocolSha256': digest(protocol)}),
+            ('preflight.json', {'passed': True, 'protocolSha256': digest(protocol),
+                                'packetIndexSha256': digest({'a': packet})}),
+        ):
+            (self.root / name).write_bytes(json.dumps(document).encode())
+        unrelated = self.root / 'packets/not-this-assignment.png'
+        unrelated.write_bytes(b'Unrelated image must stay remote')
+        execution = self.root / 'execution/a'
+        saved_execution = {path.name: path.read_bytes() for path in execution.iterdir()}
+        for path in execution.iterdir():
+            path.unlink()
+        execution.rmdir()
+        fake = MemoryR2()
+        vault = Vault(fake, digest(protocol), 'owner-123')
+        vault.seal(self.root)
+        manifest_sha = sha(fake.values['soilie3d-publication-work', vault.prefix + 'sealed.json'])
+        restored = self.root / 'selected'
+        before = dict(fake.values)
+        dry_root = self.root / 'dry-open-must-not-exist'
+        dry = vault.open_assignment(dry_root, 'a', manifest_sha, dry_run=True)
+        self.assertFalse(dry_root.exists())
+        self.assertTrue(dry['dryRun'])
+        self.assertEqual('ready_for_fresh_isolated_context', dry['status'])
+        result = vault.open_assignment(restored, 'a', manifest_sha)
+        self.assertEqual('ready_for_fresh_isolated_context', result['status'])
+        self.assertEqual(0, result['reviewCalls'])
+        self.assertEqual(before, fake.values)
+        self.assertFalse((restored / 'packets/not-this-assignment.png').exists())
+        self.assertEqual(saved_execution['message.txt'],
+                         (restored / result['userMessage']).read_bytes())
+        with patch.object(vault, 'get', wraps=vault.get) as remote_read:
+            cached = vault.open_assignment(restored, 'a', manifest_sha)
+        self.assertEqual('ready_for_fresh_isolated_context', cached['status'])
+        self.assertEqual(7, cached['verifiedLocalCacheHits'])
+        self.assertEqual(0, cached['artifactBytesFetched'])
+        self.assertNotIn(vault.prefix + 'artifacts/protocol.json',
+                         [call.args[0] for call in remote_read.call_args_list])
+        execution.mkdir()
+        for name, raw in saved_execution.items():
+            (execution / name).write_bytes(raw)
+        # Even a capture whose upload failed forbids an automatic replacement.
+        (restored / 'execution/a/raw-response.txt').write_bytes(
+            (self.root / 'execution/a/raw-response.txt').read_bytes())
+        self.assertEqual('captured_unvalidated_do_not_recollect',
+                         vault.open_assignment(restored, 'a', manifest_sha)['status'])
+        for name in ('raw-response.txt', 'ui-evidence.json'):
+            vault.capture(self.root, 'a', self.root / 'execution/a' / name)
+        result = vault.open_assignment(restored, 'a', manifest_sha)
+        self.assertEqual('captured_unvalidated_do_not_recollect', result['status'])
+        self.assertEqual((self.root / 'execution/a/raw-response.txt').read_bytes(),
+                         (restored / 'execution/a/raw-response.txt').read_bytes())
+        from serverless.cloud_benchmark.review_r2 import ingest
+        with patch('serverless.cloud_benchmark.review_r2.vault_for', return_value=vault):
+            ingest(self.root, 'a', answer, receipt)
+        self.assertEqual('checkpoint_restored_requires_validation',
+                         vault.open_assignment(restored, 'a', manifest_sha)['status'])
+        self.assertEqual((self.root / 'responses/a.json').read_bytes(),
+                         (restored / 'responses/a.json').read_bytes())
+        disposable = self.root / 'disposable-case'
+        vault.open_assignment(disposable, 'a', manifest_sha)
+        peer = disposable / 'peer-work.txt'
+        peer.write_text('Preserve unrelated work', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'unrelated'):
+            vault.discard_assignment(disposable, 'a', manifest_sha)
+        self.assertTrue((disposable / 'protocol.json').exists())
+        peer.unlink()
+        empty_peer = disposable / 'peer-empty-directory'
+        empty_peer.mkdir()
+        with self.assertRaisesRegex(ValueError, 'unrelated'):
+            vault.discard_assignment(disposable, 'a', manifest_sha)
+        empty_peer.rmdir()
+        protocol_key = ('soilie3d-publication-work', vault.prefix + 'artifacts/protocol.json')
+        remote_protocol = fake.values[protocol_key]
+        fake.values[protocol_key] = b'damaged remote shared protocol despite valid local cache'
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            vault.discard_assignment(disposable, 'a', manifest_sha)
+        self.assertTrue((disposable / 'protocol.json').exists())
+        fake.values[protocol_key] = remote_protocol
+        before_discard = dict(fake.values)
+        self.assertTrue(vault.discard_assignment(disposable, 'a', manifest_sha)['remoteCheckpointPreserved'])
+        self.assertFalse(disposable.exists())
+        self.assertEqual(before_discard, fake.values)
+        with self.assertRaisesRegex(ValueError, 'manifest'):
+            vault.open_assignment(self.root / 'bad-manifest', 'a', '0' * 64)
+        (restored / 'execution/a/message.txt').write_bytes(b'changed local message')
+        with self.assertRaisesRegex(ValueError, 'Existing local'):
+            vault.open_assignment(restored, 'a', manifest_sha)
+        fake.values['soilie3d-publication-work', vault.prefix + 'artifacts/' + packet['file']] = b'tampered'
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            vault.open_assignment(self.root / 'bad-packet', 'a', manifest_sha)
+
+    def test_sealed_active_capture_and_response_are_never_reported_as_fresh(self):
+        from serverless.cloud_benchmark.review_r2 import sha
+        from serverless.cloud_benchmark.staged_pilot import digest, record
+        protocol, row, reviewer, packet, receipt, answer = self.capture(model='GPT-6.2 Astra')
+        protocol.update(stage='full_counterbalanced', fullCampaignAuthorized=True)
+        for name, document in (
+            ('protocol.json', protocol), ('protocol-sha256.json', {'sha256': digest(protocol)}),
+            ('diagram-audit.json', {'passed': True, 'protocolSha256': digest(protocol)}),
+            ('preflight.json', {'passed': True, 'protocolSha256': digest(protocol),
+                                'packetIndexSha256': digest({'a': packet})}),
+        ):
+            (self.root / name).write_bytes(json.dumps(document).encode())
+        for has_response in (False, True):
+            if has_response:
+                record(self.root, 'a', answer, receipt)
+            fake = MemoryR2()
+            vault = Vault(fake, digest(protocol), 'owner-123')
+            vault.seal(self.root)
+            manifest_sha = sha(fake.values['soilie3d-publication-work', vault.prefix + 'sealed.json'])
+            expected = ('local_response_requires_validation_do_not_recollect' if has_response
+                        else 'captured_unvalidated_do_not_recollect')
+            for dry_run in (True, False):
+                output = self.root / ('opened-' + str(has_response) + '-' + str(dry_run))
+                result = vault.open_assignment(output, 'a', manifest_sha, dry_run=dry_run)
+                self.assertEqual(expected, result['status'])
+                self.assertEqual(not dry_run, output.exists())
+                if not dry_run:
+                    self.assertEqual((self.root / 'execution/a/raw-response.txt').read_bytes(),
+                                     (output / 'execution/a/raw-response.txt').read_bytes())
+                    self.assertEqual(has_response, (output / 'responses/a.json').exists())
+                    with self.assertRaisesRegex(ValueError, 'durable R2 response checkpoint'):
+                        vault.discard_assignment(output, 'a', manifest_sha)
+                    self.assertTrue((output / 'protocol.json').exists())
+
     def test_frozen_ui_fixture_is_validated_then_checkpointed_and_restored(self):
         from serverless.cloud_benchmark.review_r2 import ingest
         from serverless.cloud_benchmark.staged_pilot import digest

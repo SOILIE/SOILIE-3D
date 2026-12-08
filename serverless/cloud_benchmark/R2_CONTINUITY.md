@@ -1,6 +1,12 @@
-# R2 publication and Work continuity
+# R2 publication and review collection
 
-These tools do not start model calls, generate judgments, approve a method, or publish a release. The November handoff contained 458 of 480 pairs under its original criteria. The common-rule checkpoint below records the December selection before further generation. The separate authorized Luna/Work comparison targets 120+120 pairs and is not a substitute for the original study. There is no implemented authenticated ChatGPT UI collector or completed Luna pilot in this checkout. Do not claim a cohort, an observed provider, or a successful pilot from transport receipts.
+The December 8 selection completes the 480 pairs for the publication review.
+The November handoff contained 458 pairs under its original criteria. The
+cohort history below records the matching rules and subsequent additions.
+The publication review uses a fresh GPT-6.2 Astra Max Codex subagent for each
+judgment. The R2 tools prepare its inputs and preserve the exact outputs.
+The separate Luna/Work comparison uses the Work interface, targets 120
+bedrooms and 120 living rooms, and still requires its own pilot.
 
 The personal account endpoint is fixed in code. `--credentials` reads the existing private `CloudFlareDNSAdmin` JSON file, verifies its account token, and derives R2 access credentials in memory. It neither reads an AWS profile nor passes credentials to ChatGPT Work. Review data uses private `soilie3d-publication-work`; the R2 S3 API has no equivalent of S3 public-access-block, so independently verify private bucket settings and token scope before use. R2 checkpoint identity is SHA-256; original AWS version IDs remain provenance and are not R2 version IDs.
 
@@ -92,6 +98,34 @@ the 60 rooms. The closest previously observed density for a selected living
 inventory was still about 1.00 away from its prospective comparator.
 [Pair definitions and threshold history](../benchmark/README.md#how-rooms-are-paired-for-review)
 
+On December 8, one prospectively selected controlled Infinigen living room
+completed the last pair. The matcher retained all 479 earlier pairs. The
+final sample contains 120 bedrooms and 120 living rooms per baseline.
+The 10,000 SOILIE rooms stayed in their four 2,500-room timing groups.
+The supplemental Infinigen generation has a separate timing record.
+
+Across the two comparisons, the 480 pairs use 480 distinct baseline rooms
+and 385 distinct SOILIE rooms. The same 76 SOILIE bedrooms and 19 SOILIE
+living rooms occur in both baseline comparisons. Each individual
+baseline-by-room-type group is one-to-one. Preserve the shared scene IDs
+when analyzing results across baselines. Each pair has five review
+dimensions with two opposite presentations per dimension, yielding
+4,800 planned judgments.
+
+Keep documented exposure to earlier reviews when interpreting this sample.
+Of the 480 selected baseline rooms, 375 appeared in the recovered earlier
+full review and 82 appeared in development. None of the selected SOILIE
+rooms matched the recovered earlier SOILIE scene identifiers or digests.
+The records cannot establish whether a room was inspected informally.
+The private `source-exposure.json` under
+`cohorts/7c22aac030c36b506d93bd6ff4458415a48a50ceb8acff1acb452bf85891ee87/`
+records both flags for each pair before judging.
+
+The same private cohort directory holds `astra-max-review-preparation.json`.
+It records the protocol and sealed-manifest hashes, owner, geometry audit,
+monitor index, and synthetic image-delivery check. It is the starting point
+for restoring the review on another machine.
+
 #### Room storage during local generation
 
 Private Cloudflare R2 is the durable home for native attempts, canonical
@@ -115,9 +149,47 @@ Only after the exact full ChatGPT protocol is genuinely frozen, authorized, diag
 python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath seal --root $FrozenReviewRoot --owner $ExistingOwnerId
 ```
 
+#### Isolated Astra subagent route
+
+Prepare the publication protocol with `--provider codex-subagent --model "GPT-6.2 Astra" --effort max`. Each assignment uses an opaque task name and a single fresh judge with `fork_turns="none"`. The judge's one permitted tool call loads the frozen text and PNG from a neutral packet. The collector verifies the actual tool output and rejects any additional tool use or delegation.
+
+The collector keeps the original answer, input bytes, requested launcher text, and hashes of the parent and child runtime events. The child trace identifies the configured model, effort, context and turn. The parent trace records the spawn arguments but encrypts the launcher text. Its plaintext hash comes from the collector's launch input. The backend snapshot is unknown. Only the collector receives the assignment's source mapping.
+
+After the judge finishes, extract the three capture files from its actual runtime record and the dispatching parent's record.
+
+```powershell
+python -B -m serverless.cloud_benchmark.review_agent_trace --parent-rollout $ParentRollout --child-rollout $ChildRollout --packet $OpaquePacketPath --packet-sha256 $NeutralPacketSha256 --output $ExtractedTraceDirectory
+```
+
+Validate and store the result using the original reservation.
+
+```powershell
+python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath finalize-subagent --root $OneCaseCollectorRoot --owner $ExistingOwnerId --protocol-sha256 $FrozenProtocolSha256 --manifest-sha256 $SealedManifestSha256 --assignment $AssignmentId --capture-dir $ExtractedTraceDirectory --packet $OpaquePacketPath --packet-sha256 $NeutralPacketSha256
+```
+
+The finalizer archives the verbatim answer and both evidence files in private R2 before parsing. It verifies the original assignment, task, context, launcher, PNG and text hashes, and records a checkpoint after validation. On interruption, reconcile that reservation and its existing captures before continuing.
+
+#### Work UI collection and shared storage commands
+
 For each actual UI artifact, immediately retain it before proceeding: `python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath capture --root $FrozenReviewRoot --owner $ExistingOwnerId --assignment $AssignmentId --path $CapturedFile`. It must be inside that assignment's `execution/` directory. Capture is marked unvalidated and never counts an answer. Once the genuine answer, screenshot/DOM evidence, prompt and attachment captures, and receipt exist, invoke `python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath ingest --root $FrozenReviewRoot --owner $ExistingOwnerId --assignment $AssignmentId --answer $AnswerJson --receipt $ReceiptJson`. Existing frozen validators check the model/effort observation, input bytes, visible prompt and answer, isolation, and receipt before a private immutable checkpoint is committed. The local response is installed only after the checkpoint succeeds. Repeating the same valid capture or ingestion is safe; mismatched bytes fail closed.
 
 To resume on another workstation, `python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath restore --root $EmptyScratchRoot --owner $ExistingOwnerId --protocol-sha256 $FrozenProtocolSha256` restores and hash-checks the sealed inputs and checkpoints. The root must be an empty directory in project `.codex`; existing result-count and receipt validators still determine validity. The stored owner identity prevents accidental cross-owner writes but is not a distributed lease: the dashboard owner and no-pause status must still be checked, and only one operator may collect. No old answers are silently imported.
+
+For one-at-a-time delivery, use the frozen package receipt's `protocolSha256` and exact `sealed.json` SHA-256:
+
+```powershell
+python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath open --root $ScratchReviewRoot --owner $ExistingOwnerId --protocol-sha256 $FrozenProtocolSha256 --manifest-sha256 $SealedManifestSha256 --assignment $AssignmentId
+```
+
+Add `--dry-run` to check one delivery entirely in memory. A materialized `open` uses a dedicated one-case directory under `.codex`. It verifies shared metadata and the selected PNG against the sealed manifest and restores any existing captures or checkpoint. Its status indicates whether the assignment is fresh or requires reconciliation.
+
+After ingestion, remove the one-case directory with the following command.
+
+```powershell
+python -B -m serverless.cloud_benchmark.review_r2 --credentials $CredentialPath discard --root $OneCaseScratchRoot --owner $ExistingOwnerId --protocol-sha256 $FrozenProtocolSha256 --manifest-sha256 $SealedManifestSha256 --assignment $AssignmentId
+```
+
+Disposal reads the checkpoint, shared inputs and PNG back from R2 before removing the local copies. It checks the answer, receipt and file inventory. Extra files, links, locks or damaged remote objects preserve the local copy.
 
 ## Returning publication work to AWS
 
@@ -138,3 +210,30 @@ python -B -m serverless.cloud_benchmark.luna_work_r2 --credentials $CredentialPa
 ```
 
 Copy the genuine response first. The program reads clipboard text in memory and stores its UTF-8 encoding without changing whitespace; a clipboard is text, so the stored bytes are that UTF-8 representation, not an asserted byte-for-byte copy of an underlying service response. Alternatively `--raw -` reads exact bytes from standard input without decoding, or `--raw $RawOutputFile` reads a file. Both response and UI evidence must be nonempty; the UI evidence is retained unvalidated and must actually document the visible Work session. The immutable manifest returns `captureSha256`; save it. Recover with the same global options and `recover --plan-sha256 $PlanSha256 --task $TaskId --capture-sha256 $CaptureSha256 --output $EmptyScratchDirectory`. Captures are explicitly `captured_unvalidated`; transporting an arbitrary UI file does not authenticate a model, prove a pilot, parse a layout, establish a match, or count a scene. Record actual model/effort, Work transport, prompt, raw failures and method checks and run the existing parser/renderer/matcher and pilot gates before eligibility or any final inference. No model or fallback is launched by these commands.
+
+
+## Bounded isolated-judge queue
+
+Inspect the next wave in the frozen assignment order.
+
+```powershell
+python -B -m serverless.cloud_benchmark.review_agent_packet --credentials $CredentialPath --protocol-sha256 $FrozenProtocolSha256 --owner $ExistingOwnerId queue --manifest-sha256 $SealedManifestSha256 --slots 3 --limit 3
+```
+
+The planner defaults to three slots. Pending reservations and captures occupy slots. Completed checkpoints, terminal failures and already reserved assignments are excluded from the next wave. Use `--limit 0` for counts alone. These counts describe the remote records. The final results validator checks the scientific responses.
+
+Add `--prepare` to export neutral packets in parallel. Each gets its own scratch directory. When collection is authorized, run `begin` for each prepared assignment and spawn exactly one fresh judge with its returned arguments. The atomic R2 reservation prevents a second launch of the same case. Use `recover` to reconcile interrupted tasks and `fail` to retain a terminal unscored outcome. Keep one coordinator responsible for the total concurrency.
+
+For repeated library waves, construct `QueuePlanner(vault, manifest_sha)` once and call `.plan(slots=3, limit=3)` or `.prepare(...)`. It retains only the pinned frozen assignment order and sealed progress sets in memory. Each refresh performs an owner check and three paginated key listings, with no GETs of historical acquisition manifests, receipts, checkpoints, terminal failures, raw responses, or protocol blobs. The separate read-only terminal watcher owns interactive progress display; this queue does not launch or duplicate a monitor.
+
+### Read-only terminal progress
+
+From the SOILIE-3D repository root, the prepared cohort launcher supplies the existing private credential path and pinned watch-index identity:
+
+```powershell
+& .\.codex\cohort-replacement-20261206\review-ready\Watch-Reviews.ps1
+```
+
+The watcher never launches a judge, writes R2, or shows room scores. It loads the compact independently hash-pinned assignment index once, then refreshes three paginated marker-key listings every 15 seconds. `Judgments saved`, both-orientation comparisons, fully judged pairs, four condition/room groups and five dimensions describe saved checkpoint coverage; the final answer/provenance audit remains separate. Reserved, capture-waiting and terminal unscored counts are unique assignments. Up to three pending reservations show neutral identity/group/profile and time since reservation, without asserting that a child is still live or estimating internal reasoning progress.
+
+Use **Q** to quit directly, or **Ctrl+C**. The keyboard is checked nonblockingly between R2 refreshes; raw ETX input is also accepted when a Windows terminal forwards Ctrl+C as a character. Normal cursor, console mode and screen are restored on exit. The alternate screen redraws the same width-aware rows without appending frames. Narrow/short windows clip or reduce detail and recommend resizing rather than wrapping or scrolling. A transient R2 error retains the last complete scan and retries quietly. `--once` on the Python CLI prints one plain snapshot; non-TTY output automatically uses that mode. No credential value or service exception payload is printed.
