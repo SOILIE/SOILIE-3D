@@ -30,6 +30,49 @@ Use the following Methods wording **after** the final membership and four one-to
 
 > All reviewed SOILIE rooms came from the final timed cohort of 10,000. Before scoring, we retained existing matches and resampled local bedrooms within requested object-count groups until each comparison had 120 one-to-one pairs.
 
+The first replacement batch used the ordinary bedroom preset without an
+inventory screen. It produced 54 completed rooms in 60 attempts. One room
+added a pair to each bedroom comparison, bringing the totals to 112 for
+LayoutGPT and 108 for controlled Infinigen. Both living-room groups already
+had 120. Preserve these counts as the checkpoint before targeted sampling.
+
+A pre-score check applied the LayoutGPT limits (40% role agreement and a
+0.25 density gap) to the existing controlled Infinigen pairs. Of those pairs,
+59 of 108 bedrooms and 30 of 120 living rooms qualified. Allowing new
+one-to-one assignments across the entire eligible pool at that checkpoint
+raised the maxima under those same limits to 80 bedrooms and 32 living
+rooms. This quantifies the trade-off between sample size and comparability
+before targeted sampling. Recompute achieved balance on the final pairs
+when reporting the publication results.
+
+For the targeted continuation, add this detail to the Methods description
+once the corresponding generation and membership checks pass:
+
+> We screened bedroom-preset seeds for furniture inventories compatible with
+> previously unmatched baseline bedrooms. We then ran the eligible seeds
+> through the ordinary timed selection and generation pipeline. We calculated
+> density from the resulting geometry and applied the same pair criteria.
+> Every completed replacement entered the cohort in place of a local bedroom
+> with the same requested object count, including replacements that yielded
+> no new pair.
+
+Report the number screened, attempted, completed, replaced and paired.
+The targeted plan uses 12 primary bedrooms and up to four reserve waves of
+12. The primary inventories contain one bed and no architecture. Each has
+the requested furniture count and the set supports distinct baseline matches
+with at least half of the furniture roles shared. The first two inventories
+were taken from the feasibility check. The others were ranked by the number
+of compatible unmatched baseline rooms, subject to distinct role inventories
+and one-to-one coverage. Seed screening fixes the inputs before rendering.
+Reserve waves use the original comparator-specific role limits. The 50%
+screen applies only to choosing primary inputs. Every realized pair, including
+primary pairs, is evaluated with the published comparator-specific rules.
+A whole wave finishes before deciding whether another is needed.
+Distinguish seed screening time from native room generation time. Preserve the
+unconditioned timing summary and the final-cohort timing summary, since selecting
+inventories can change the distribution of generation times.
+[Pair definitions and threshold history](../benchmark/README.md#how-rooms-are-paired-for-review)
+
 Only after the exact full ChatGPT protocol is genuinely frozen, authorized, diagram-audited, and packet-preflighted, seal it with:
 
 ```powershell

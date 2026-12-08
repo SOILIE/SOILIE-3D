@@ -554,19 +554,65 @@ is not the generation time of an indefinitely stuck attempt. Queue gaps,
 pauses, geometry observation, other cohorts, validation, uploads and image
 rendering are also excluded.
 
-`stimuli.py` freezes a configurable number of unique matched pairs with seeded
-sampling and no quality-based selection. A deterministic maximum-cardinality
-one-to-one matcher prevents an early flexible match from stranding a baseline
-scene that has only one eligible counterpart. Eligibility always fixes room
-type, furniture count, and bedroom bed count. The LayoutGPT study also caps the
-footprint-density difference at 0.25 and requires 40% duplicate-aware role
-agreement. The controlled Infinigen study uses all 20 six-object bedrooms and
-requires two of the six normalized role families to agree. No bedroom is
-excluded by density; after pair count and role agreement, closer density orders
-otherwise eligible matches. Reviewers judge only the objects present. Neutral
-plan, oblique and 3D bird's-eye oriented-box views are immutable and method-
-blind. Illustrative high-intrusion examples on the Research page never feed
-pilot sampling.
+### How rooms are paired for review
+
+Each pair contains one SOILIE room and one room from the comparison generator.
+Rooms must have the same room type, the same number of furniture items, and the
+same number of beds in a bedroom or sofas in a living room. Architecture,
+including windows, is excluded from the furniture count. Two further rules
+limit differences that could influence a review of placement.
+
+- **Furniture roles.** A bed, desk and chair present different placement
+  problems from a bed and two nightstands. The matcher maps documented aliases
+  such as “double bed” and “single bed” to a common role. For each role, it
+  counts the smaller of the two instance counts, sums across roles, and divides
+  by the furniture count in one room. Two nightstands opposite one contribute
+  one shared instance. LayoutGPT pairs require agreement of at least 40%.
+  Controlled Infinigen pairs require at least one-third. In a six-item room
+  these cutoffs require three and two shared items, respectively. The anchor
+  item counts toward agreement.
+- **Furniture density.** A given set of objects can be easier to arrange on a
+  larger floor. For each room, density is the sum of the horizontal areas of
+  the furniture bounding boxes divided by floor area. Each footprint contributes
+  in full, so overlapping projections count twice and density can exceed 1.
+  The absolute difference between paired densities must be at most 0.25 for
+  LayoutGPT and 1.0 for controlled Infinigen. For example, densities of 0.20
+  and 0.50 differ by 0.30. That pair fails the LayoutGPT density rule and passes
+  the Infinigen density rule.
+
+**Why these values were used.** They are study-specific choices inherited
+from the earlier protocols. The LayoutGPT design allowed 40% role agreement
+for the broader sample and separately examined agreement of at least two-thirds.
+An earlier analysis grouped densities in bins of width 0.25. The paired review
+used that scale as a maximum absolute difference, allowing rooms on opposite
+sides of a bin boundary to pair. The first controlled Infinigen bedroom study
+sought to include 20 six-object rooms. Its two-shared-item minimum became
+one-third in the subsequent protocol. The value 1.0 allowed much larger
+density differences in that comparison. The records give no empirical
+calibration for the numerical cutoffs. The same respective limits apply to
+bedrooms and living rooms in the four-condition review.
+[LayoutGPT design](https://github.com/SOILIE/SOILIE-3D/commit/9a1eeb7301ce6e9c2a5f4404e1bd93d081503b84)
+· [Controlled Infinigen design](https://github.com/SOILIE/SOILIE-3D/commit/6249813d971fee4462ab5ab8ab9f14372587e63e)
+· [Four-condition implementation](../cloud_benchmark/reviews.py)
+
+The matcher finds a maximum number of one-to-one pairs separately for each
+comparison. A SOILIE room can participate once per comparator. The initial
+selection orders eligible edges by greater role agreement, smaller density
+difference and a seeded tie-break. The extension retains the existing pairs,
+finds a maximum matching among the remaining eligible rooms, and adds up to
+the outstanding quota in baseline identifier order. Selection precedes scoring.
+Reviewers judge the objects present in immutable, method-blind plan, oblique
+and 3D bird's-eye views.
+
+Each preference estimate describes its own matched sample. The controlled
+Infinigen rules permit greater inventory and density differences, and density
+itself depends partly on generator output. Report results by comparator and
+room type, together with the observed role agreement and density gaps. To
+assess sensitivity to the asymmetric cutoffs, identify the already-paired
+rooms in each group that also meet the common 40% and 0.25 limits. Report
+their denominators and estimates alongside the full groups. The historical
+two-thirds agreement subgroup provides an additional check where sample size
+permits. [Matching code](stimuli.py) · [Cohort selection](../cloud_benchmark/R2_CONTINUITY.md#cohort-selection-for-the-publication)
 
 Controlled Infinigen front arrows use its canonical `Subpart.Front`
 convention: positive local X transformed by the final asset-root pose. This is
