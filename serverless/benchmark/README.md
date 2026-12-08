@@ -567,56 +567,55 @@ limit differences that could influence a review of placement.
   such as “double bed” and “single bed” to a common role. For each role, it
   counts the smaller of the two instance counts, sums across roles, and divides
   by the furniture count in one room. Two nightstands opposite one contribute
-  one shared instance. LayoutGPT pairs require agreement of at least 40%.
-  Controlled Infinigen pairs require at least one-third. In a six-item room
-  these cutoffs require three and two shared items, respectively. The anchor
-  item counts toward agreement.
-- **Furniture density.** Suppose two rooms contain the same furniture, with
-  footprints totaling 6 m². A floor of 12 m² gives a density of 0.50. A
-  floor of 30 m² gives 0.20. The first room offers less space for circulation
-  even though the count and roles match. Density is the sum of the horizontal areas of
-  the furniture bounding boxes divided by floor area. Each footprint contributes
-  in full, so overlapping projections count twice and density can exceed 1.
-  The absolute difference between paired densities must be at most 0.25 for
-  LayoutGPT and 1.0 for controlled Infinigen. The example rooms differ by
-  0.30 and pass only the Infinigen density rule.
+  one shared instance. In the publication cohort, both comparisons require at
+  least one-third agreement, including the anchor. In a six-item room this
+  requires two shared furniture instances.
+- **Furniture density.** Divide the summed horizontal areas of the furniture
+  bounding boxes by the room's floor area. A table with an object stacked on it
+  contributes both footprints. This measure can exceed 1. Both comparisons
+  allow an absolute density difference up to 0.25. For example, 6 m² of
+  furniture footprints gives 0.50 in a 12 m² room and 0.20 in a 30 m² room.
+  Those rooms differ by 0.30 and fall outside the limit.
 
-**Why these values were used.** They are study-specific choices inherited
-from the earlier protocols. The LayoutGPT design allowed 40% role agreement
-for the broader sample and separately examined agreement of at least two-thirds.
-An earlier analysis grouped densities in bins of width 0.25. The paired review
-used that scale as a maximum absolute difference, allowing rooms on opposite
-sides of a bin boundary to pair. The first controlled Infinigen bedroom study
-sought to include 20 six-object rooms. Its two-shared-item minimum became
-one-third in the subsequent protocol. The value 1.0 allowed much larger
-density differences in that comparison. The records give no empirical
-calibration for the numerical cutoffs. The same respective limits apply to
-bedrooms and living rooms in the four-condition review.
+These are study design choices. The earlier LayoutGPT protocol required 40%
+role agreement and a 0.25 density gap. The controlled Infinigen protocol used
+one-third and 1.0. One-third comes from the original six-object design's
+minimum of two shared roles. The 0.25 scale comes from an earlier workload
+stratification. Neither cutoff has been calibrated against perceived crowding.
+The common rules give both comparison generators the same eligibility criteria.
+
 [Original workload strata](https://github.com/SOILIE/SOILIE-3D/commit/6d1019e7d7d737b43c763b97634a5be84cc74853)
 · [LayoutGPT design](https://github.com/SOILIE/SOILIE-3D/commit/9a1eeb7301ce6e9c2a5f4404e1bd93d081503b84)
 · [Controlled Infinigen design](https://github.com/SOILIE/SOILIE-3D/commit/6249813d971fee4462ab5ab8ab9f14372587e63e)
 · [Four-condition implementation](../cloud_benchmark/reviews.py)
 
-The matcher finds a maximum number of one-to-one pairs separately for each
-comparison. A SOILIE room can participate once per comparator. The initial
-selection orders eligible edges by greater role agreement, smaller density
-difference and a seeded tie-break. The extension retains the existing pairs,
-finds a maximum matching among the remaining eligible rooms, and adds up to
-the outstanding quota in baseline identifier order. Selection precedes scoring.
-Reviewers judge the objects present in immutable, method-blind plan, oblique
-and 3D bird's-eye views.
+For each comparator and room type, select as many one-to-one pairs as possible,
+up to 120. A SOILIE room may appear once in each comparator's sample. Among
+assignments of that size, preserve as many previously chosen pairs as possible,
+then minimize total role disagreement plus absolute density difference.
+Resolve numerical ties using sorted scene identifiers in the frozen assignment
+implementation. Select pairs before scoring. Reviewers see method-blind plan,
+oblique and 3D bird's-eye views.
 
-Each preference estimate describes its own matched sample. The controlled
-Infinigen rules permit greater inventory and density differences, and density
-itself depends partly on generator output. Report results by comparator and
-room type, together with the observed role agreement and density gaps. To
-assess sensitivity to the asymmetric cutoffs, identify the already-paired
-rooms in each group that also meet the common 40% and 0.25 limits. Report
-their denominators and estimates alongside the full groups. The historical
-two-thirds agreement subgroup provides an additional check where sample size
-permits. In particular, the matched review addresses placement at the observed
-furnishing loads. The full cohort's density distribution addresses the separate
-question of how sparsely or densely each generator furnishes rooms.
+Report the achieved role agreement and density gaps separately for each
+comparator and room type. As a secondary analysis, calculate the fraction of
+floor area covered by the union of projected furniture boxes clipped to the
+floor boundary. Stacked footprints contribute once, and floor holes are excluded.
+For each pair record its mean coverage and the signed difference (SOILIE minus
+comparator). The first describes how furnished the pair is overall. The second
+describes which room covers more floor. Associations with judgments apply to
+the matched pairs and do not establish a causal effect of density.
+
+After all four sets are frozen, measure coverage from canonical, digest-verified
+geometry. The checkpoint contains the selected pairs. The scene bundle contains
+the corresponding canonical geometries.
+
+```powershell
+python -m serverless.benchmark.matched_coverage --checkpoint CHECKPOINT --scenes SCENE_BUNDLE --output COVERAGE_JSON
+```
+
+Keep the analyst file outside reviewer packets. Report full-cohort density
+distributions separately from results on the matched pairs.
 [Matching code](stimuli.py) · [Cohort selection](../cloud_benchmark/R2_CONTINUITY.md#cohort-selection-for-the-publication)
 
 Controlled Infinigen front arrows use its canonical `Subpart.Front`

@@ -1,6 +1,6 @@
 # R2 publication and Work continuity
 
-These tools do not start model calls, generate judgments, approve a method, or publish a release. The original study is at 458/480 eligible pairs, not 480/480, with no new judgments. The separate authorized Luna/Work comparison targets 120+120 pairs and is not a substitute for the original study. There is no implemented authenticated ChatGPT UI collector or completed Luna pilot in this checkout. Do not claim a cohort, an observed provider, or a successful pilot from transport receipts.
+These tools do not start model calls, generate judgments, approve a method, or publish a release. The November handoff contained 458 of 480 pairs under its original criteria. The common-rule checkpoint below records the December selection before further generation. The separate authorized Luna/Work comparison targets 120+120 pairs and is not a substitute for the original study. There is no implemented authenticated ChatGPT UI collector or completed Luna pilot in this checkout. Do not claim a cohort, an observed provider, or a successful pilot from transport receipts.
 
 The personal account endpoint is fixed in code. `--credentials` reads the existing private `CloudFlareDNSAdmin` JSON file, verifies its account token, and derives R2 access credentials in memory. It neither reads an AWS profile nor passes credentials to ChatGPT Work. Review data uses private `soilie3d-publication-work`; the R2 S3 API has no equivalent of S3 public-access-block, so independently verify private bucket settings and token scope before use. R2 checkpoint identity is SHA-256; original AWS version IDs remain provenance and are not R2 version IDs.
 
@@ -24,11 +24,12 @@ The December 6 readiness check streamed and verified all 13 files in the Novembe
 
 ### Cohort selection for the publication
 
-The agreed design keeps 2,500 rooms in each platform and room-type group. Each newly timed local bedroom replaces one local bedroom with the same requested object count. Existing matches are protected. The stopping decision uses pair eligibility before AI scoring. The timing summaries describe the resulting cohort. Since selection affects local bedrooms, retain the before-and-after timing comparison and the dated execution records when interpreting the platform comparison.
-
-Use the following Methods wording **after** the final membership and four one-to-one match counts have been verified:
-
-> All reviewed SOILIE rooms came from the final timed cohort of 10,000. Before scoring, we retained existing matches and resampled local bedrooms within requested object-count groups until each comparison had 120 one-to-one pairs.
+The timing cohort contains 2,500 rooms per platform and room type. Each
+completed replacement takes the place of a distinct, previously unpaired
+local room of the same type and requested furniture count. Include every
+completed replacement, including rooms that add no pair. Keep the individual
+attempts, execution dates, selection decisions and before-and-after timing
+distributions. Report the inventory conditioning when interpreting local timings.
 
 The first replacement batch used the ordinary bedroom preset without an
 inventory screen. It produced 54 completed rooms in 60 attempts. One room
@@ -54,32 +55,41 @@ role requirement, the 0.25 gap permits 112 bedroom pairs, compared with 118
 if density is ignored. Thus the broad Infinigen gap changes which bedrooms
 pair, even where it gives no increase in the number that can be paired.
 
-For the targeted continuation, add this detail to the Methods description
-once the corresponding generation and membership checks pass:
+On December 7 the publication protocol adopted the same rules for both
+comparisons. Role overlap must be at least one-third, the absolute summed
+footprint density difference at most 0.25, and room type, furniture count and
+bed or sofa count must match exactly. Full reassignment of the preceding
+10,000-room cohort yields 117 LayoutGPT and 108 Infinigen bedroom pairs, and
+120 LayoutGPT and 119 Infinigen living-room pairs. Of 121 controlled Infinigen
+living rooms, 119 have a compatible SOILIE partner and all 119 can pair
+simultaneously. The totals describe pre-generation feasibility.
 
-> We screened bedroom-preset seeds for furniture inventories compatible with
-> previously unmatched baseline bedrooms. We then ran the eligible seeds
-> through the ordinary timed selection and generation pipeline. We calculated
-> density from the resulting geometry and applied the same pair criteria.
-> Every completed replacement entered the cohort in place of a local bedroom
-> with the same requested object count, including replacements that yielded
-> no new pair.
+An independent geometry check recovered all 836 distinct scenes in these
+464 provisional pairs and recomputed the eligibility rules. Ten selected
+SOILIE scenes were streamed from the private R2 archive for this check.
+The two remaining Infinigen living rooms have summed densities of 1.525 and
+1.687. With the 0.25 limit, a new partner needs a density of at least 1.275
+or 1.437 respectively. The highest observed density in the original 5,000
+SOILIE living rooms was 0.625.
 
-Report the number screened, attempted, completed, replaced and paired.
-The targeted plan uses 12 primary bedrooms and up to four reserve waves of
-12. The primary inventories contain one bed and no architecture. Each has
-the requested furniture count and the set supports distinct baseline matches
-with at least half of the furniture roles shared. The first two inventories
-were taken from the feasibility check. The others were ranked by the number
-of compatible unmatched baseline rooms, subject to distinct role inventories
-and one-to-one coverage. Seed screening fixes the inputs before rendering.
-Reserve waves use the original comparator-specific role limits. The 50%
-screen applies only to choosing primary inputs. Every realized pair, including
-primary pairs, is evaluated with the published comparator-specific rules.
-A whole wave finishes before deciding whether another is needed.
-Distinguish seed screening time from native room generation time. Preserve the
-unconditioned timing summary and the final-cohort timing summary, since selecting
-inventories can change the distribution of generation times.
+Screen stock bedroom and living-room preset seeds for compatible inventories.
+Use earlier SOILIE geometry with the same role inventory to estimate which
+inputs are more likely to meet the density limit. Record missing historical
+evidence explicitly. Realized geometry establishes eligibility. For each wave
+of 12, preselect eight bedroom and four living-room requests. Stop after a
+verified full wave achieves all four quotas or after five waves. Preserve
+completed rooms and all attempt records. Indicate any residual shortfall if the
+ceiling is reached. Report numbers screened, attempted, completed, replaced and
+paired. Inventory screening, geometry readback and upload are outside the
+native generation timer. Keep review collection pending until the final
+membership, timing strata, canonical scenes and rendered packets are verified.
+
+The frozen continuation screened 251,838 candidate seeds for 60 distinct
+requests. The bedroom presets request four, five or six furniture items. All
+20 living-room presets request six. Selection used the original timing
+cohort's furniture inventories and summed densities before generating any of
+the 60 rooms. The closest previously observed density for a selected living
+inventory was still about 1.00 away from its prospective comparator.
 [Pair definitions and threshold history](../benchmark/README.md#how-rooms-are-paired-for-review)
 
 Only after the exact full ChatGPT protocol is genuinely frozen, authorized, diagram-audited, and packet-preflighted, seal it with:
