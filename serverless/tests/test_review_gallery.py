@@ -53,3 +53,20 @@ class PacketGalleryHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.thread.join(2)
         self.assertFalse(self.thread.is_alive())
+
+    def test_operator_labels_and_fronts_are_separate_from_images_and_judge_text(self):
+        prefix = self.server.base
+        self.data.side_labels.return_value = {'pair': ['layoutgpt', 'soilie']}
+        self.data.fronts.return_value = {'left': {'model': 'soilie'}, 'right': {'model': 'layoutgpt'}}
+        self.data.asset_preview.return_value = b'preview'
+        for path, expected in [('api/sides', self.data.side_labels.return_value),
+                               ('api/fronts/pair/1', self.data.fronts.return_value)]:
+            status, headers, body = self.request(prefix + path)
+            self.assertEqual((status, json.loads(body)), (200, expected))
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(self.request(prefix + 'api/asset/pair/1/left/2')[2], b'preview')
+        self.assertEqual(self.request(prefix + 'api/asset/pair/1/left/0')[0], 404)
+        self.data.fronts.assert_called_once_with('pair', 1)
+        self.data.asset_preview.assert_called_once_with('pair', 1, 'left', '2')
+        self.data.image.assert_not_called()
+        self.data.message.assert_not_called()

@@ -43,6 +43,8 @@ class Gallery:
         self._cache = OrderedDict()
         self._cache_bytes = 0
         self._protocol = None
+        self._source_scenes = None
+        self._front_reports = OrderedDict()
         protocol_sha = receipt['protocolSha256']
         if (not re.fullmatch(r'[a-f0-9]{64}', protocol_sha)
                 or receipt['bucket'] != BUCKET or receipt['owner'] != vault.owner
@@ -192,3 +194,82 @@ class Gallery:
             protocol, rows, reviewers = self._protocol
             row = rows[assignments[order, profile]]
             return compose_chatgpt_message(protocol, reviewers[row['reviewerId']], delivery_prompt(protocol, row))
+
+    def fronts(self, pair_id, order):
+        """Unblind one pair for the operator. Judge delivery never calls this method."""
+        from serverless.cloud_benchmark.front_inspection import inspect_scene
+
+        assignments, _ = self._room(pair_id, order)
+        with self._lock:
+            if self._protocol is None:
+                self._protocol = self._load_protocol()
+            protocol, rows, _ = self._protocol
+            if self._source_scenes is None:
+                scenes = json.loads(self._fetch('source/source-scenes.json'))['scenes']
+                by_id = {scene['id']: scene for scene in scenes}
+                if len(by_id) != len(scenes):
+                    raise ValueError('Duplicate source scene identity')
+                self._source_scenes = by_id
+            row = rows[assignments[order, 'relationships']]
+            sides = {}
+            for side in ('left', 'right'):
+                model = row[side + 'Condition']
+                role = 'soilie' if model == 'soilie' else 'baseline'
+                source = protocol['sceneProvenance'][row['pairId'] + ':' + role]
+                url = row[side + 'Source']
+                scene = self._source_scenes[source['sceneId']]
+                if source['image'] != url or scene['model'] != model:
+                    raise ValueError('Operator source and packet sides disagree')
+                key = (source['sceneSha256'], url)
+                if key not in self._front_reports:
+                    if digest(scene) != source['sceneSha256']:
+                        raise ValueError('Operator source scene differs from the frozen pair')
+                    resource = protocol['sourceImages'][url]
+                    svg = self._fetch(resource['file'])
+                    if sha(svg) != resource['sha256']:
+                        raise ValueError('Operator drawing differs from the sealed source')
+                    self._front_reports[key] = inspect_scene(scene, svg)
+                    if len(self._front_reports) > 32:
+                        self._front_reports.popitem(last=False)
+                self._front_reports.move_to_end(key)
+                sides[side] = self._front_reports[key]
+            return sides
+
+    def side_labels(self):
+        """Return the order-zero labels after checking both orders across all dimensions."""
+        with self._lock:
+            if self._protocol is None:
+                self._protocol = self._load_protocol()
+            protocol, rows, _ = self._protocol
+            labels = {}
+            for pair in self.pairs:
+                assignments, _ = self._rooms[pair['id']]
+                first = rows[assignments[0, 'relationships']]
+                models = [first[s + 'Condition'] for s in ('left', 'right')]
+                if set(models) != {'soilie', pair['baseline']}:
+                    raise ValueError('Unexpected models for operator labels')
+                for (order, _), key in assignments.items():
+                    row = rows[key]
+                    if [row[s + 'Condition'] for s in ('left', 'right')] != (models[::-1] if order else models):
+                        raise ValueError('Operator labels disagree across dimensions')
+                    for side in ('left', 'right'):
+                        role = 'soilie' if row[side + 'Condition'] == 'soilie' else 'baseline'
+                        if protocol['sceneProvenance'][row['pairId'] + ':' + role]['image'] != row[side + 'Source']:
+                            raise ValueError('Misidentified source panel')
+                labels[pair['id']] = models
+            return labels
+
+    def asset_preview(self, pair_id, order, side, number):
+        """Only resolve an asset through the verified room and its numbered object."""
+        from serverless.cloud_benchmark.front_soilie import asset_preview
+
+        report = self.fronts(pair_id, order)[side]
+        obj = next((o for o in report['objects'] if o['number'] == number), None)
+        if not obj or report['model'] != 'soilie' or not obj.get('nativeAssetPreview'):
+            raise KeyError('No native asset preview')
+        scene = self._source_scenes[report['sceneId']]
+        item = next(o for o in scene['objects'] if o['id'] == obj['sourceId'])
+        image = asset_preview(item)
+        if image is None:
+            raise KeyError('Native asset unavailable')
+        return image

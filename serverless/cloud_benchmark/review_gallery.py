@@ -66,9 +66,18 @@ class GalleryHandler(BaseHTTPRequestHandler):
         if route == 'api/pairs':
             self.reply(200, self.server.catalog, 'application/json; charset=utf-8')
             return
+        if route == 'api/sides':
+            try:
+                self.reply(200, json.dumps(self.server.gallery.side_labels()).encode(),
+                           'application/json; charset=utf-8')
+            except (ValueError, KeyError, OSError, RuntimeError):
+                self.reply(502, b'Could not verify the generator on each side.')
+            return
         parts = route.split('/') if route else []
-        if (len(parts) not in (4, 5) or parts[0] != 'api' or parts[3] not in ('0', '1')
-                or not ((parts[1] == 'image' and len(parts) == 4) or
+        if (len(parts) not in (4, 5, 6) or parts[0] != 'api' or parts[3] not in ('0', '1')
+                or not ((parts[1] in ('image', 'fronts') and len(parts) == 4) or
+                        (parts[1] == 'asset' and len(parts) == 6 and parts[4] in ('left', 'right')
+                         and parts[5] in tuple('123456789')) or
                         (parts[1] == 'message' and len(parts) == 5 and parts[4] in PROFILE_LABELS))):
             self.reply(404)
             return
@@ -76,6 +85,11 @@ class GalleryHandler(BaseHTTPRequestHandler):
         try:
             if parts[1] == 'image':
                 self.reply(200, self.server.gallery.image(pair, order), 'image/png')
+            elif parts[1] == 'fronts':
+                self.reply(200, json.dumps(self.server.gallery.fronts(pair, order), allow_nan=False).encode(),
+                           'application/json; charset=utf-8')
+            elif parts[1] == 'asset':
+                self.reply(200, self.server.gallery.asset_preview(pair, order, parts[4], parts[5]), 'image/png')
             else:
                 self.reply(200, self.server.gallery.message(pair, order, parts[4]).encode())
         except KeyError:

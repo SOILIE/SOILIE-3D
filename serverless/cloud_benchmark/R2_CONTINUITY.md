@@ -256,4 +256,6 @@ Scroll through one card per pair, use the left and right arrows, or enter a pair
 
 **Swap A / B** opens the other frozen presentation. Each side contains a plan, an oblique view and a 3D bird’s-eye view of one room. **Judge text** shows the exact instructions and case evidence for the selected dimension and side order. **Copy reference** gives you the stable pair ID, room type, comparison group and side order to use when reporting an issue. The gallery controls and filter labels are visible only to the person browsing.
 
+The strip above the packet names the generator on the left (A) and on the right (B) in the current order. **Check fronts** opens the original plan and an operator-only record for each numbered object. The source bearing and the sheet bearing both use clockwise degrees from the top of the plan. The check compares arrow origins and directions in all three views. Each object also describes the available evidence for its physical front. See the [front conventions and evidence](../benchmark/FRONT_CONVENTIONS.md).
+
 The gallery verifies each displayed PNG against its sealed checksum and keeps a bounded image cache in memory. The server listens on the loopback interface and sends private packets on demand with browser caching disabled. **Close viewer** stops the server. Browsing leaves study progress untouched.

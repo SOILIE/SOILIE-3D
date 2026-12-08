@@ -45,6 +45,21 @@
     .pair-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
     .pair-actions { display: flex; gap: 6px; flex-shrink: 0; }
     .pair-actions button { font-size: 12px; min-height: 32px; padding: 5px 9px; }
+    .sides { display: grid; grid-template-columns: 1fr 1fr; text-align: center; align-items: center; height: 26px; background: #ebf2ee; font-size: 12px; font-weight: 600; }
+    .front-body { overflow: auto; padding: 12px clamp(12px, 3vw, 40px); }
+    .front-plan { max-width: 950px; margin: auto; overflow: hidden; aspect-ratio: 1480/380; }
+    .front-plan img { display: block; width: 100%; }
+    .front-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .front-columns section { min-width: 0; }
+    .front-columns article { margin-bottom: 10px; padding: 10px 14px; background: white; border: 1px solid var(--line); border-radius: 5px; }
+    .front-columns h3, .front-columns p { margin: 4px 0; }
+    .compare-headings { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+    .needle { display: inline-block; font-size: 22px; color: #08727e; transform-origin: center; }
+    .front-columns small { color: var(--muted); overflow-wrap: anywhere; }
+    .warning { color: #932d18; font-weight: bold; }
+    .front-columns img { display: block; width: 100%; max-width: 580px; }
+    .front-columns figure { margin: 10px 0; }
+    .front-columns canvas { max-width: 100%; height: auto; background: #f5f7f4; }
     .packet { display: block; position: relative; padding: 0; width: 100%; aspect-ratio: 1480 / 1146; border: 0; border-radius: 0; background: #f4f6f3; cursor: zoom-in; overflow: hidden; }
     .packet:hover:not(:disabled) { background: #f4f6f3; }
     .packet img { display: block; position: relative; width: 100%; height: auto; }
@@ -70,6 +85,8 @@
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     [hidden] { display: none !important; }
     @media (max-width: 740px) {
+      .front-columns { grid-template-columns: 1fr; }
+      .pair-actions button { font-size: 11px; }
       :root { --header-height: 96px; }
       .toolbar { padding: 10px 12px; }
       .toolbar-top { margin-bottom: 9px; }
@@ -121,6 +138,7 @@
   <dialog id="image-dialog" aria-labelledby="image-title">
     <div class="dialog-shell">
       <header class="dialog-header"><div><h2 id="image-title">Full-size packet</h2><div id="image-reference" class="dialog-subtitle"></div></div><div class="dialog-actions"><button id="image-scale" aria-pressed="false">Fit width</button><button id="image-close" autofocus>Close image</button></div></header>
+      <div class="sides" id="image-sides" aria-label="Generator identities for the operator"></div>
       <div id="image-viewport" tabindex="0" aria-label="Full-size packet, scroll to inspect"><img id="full-image" width="1480" height="1146" alt=""></div>
     </div>
   </dialog>
@@ -135,11 +153,18 @@
     <header class="dialog-header"><h2 id="reference-title">Select and copy the pair reference</h2><button id="reference-close">Close reference</button></header>
     <textarea id="reference-text" readonly aria-label="Stable pair reference"></textarea>
   </dialog>
+  <dialog id="front-dialog" aria-labelledby="front-title">
+    <div class="dialog-shell">
+      <header class="dialog-header"><div><h2 id="front-title">Check object fronts</h2><div class="dialog-subtitle" id="front-reference"></div></div><button id="front-close" autofocus>Close check</button></header>
+      <div class="front-body"><div class="front-plan"><img id="front-plan-img" alt="Plan views cropped from the original judge image"></div><div id="front-results" aria-live="polite"></div></div>
+    </div>
+  </dialog>
   <script>
     'use strict';
     const $ = id => document.getElementById(id);
     const roomNames = { bedroom: 'Bedroom', living_room: 'Living room' };
-    const groupNames = { layoutgpt: 'LayoutGPT', infinigen_controlled: 'Infinigen controlled' };
+    const groupNames = { soilie: 'SOILIE-3D', layoutgpt: 'LayoutGPT', infinigen_controlled: 'Infinigen' };
+    let sideLabels, frontRequest;
     const initial = new URLSearchParams(location.hash.slice(1));
     const state = { pairs: [], filtered: [], current: 0, order: initial.get('order') === '1' ? 1 : 0, cards: new Map(), stride: 1, loaded: false, closed: false, textPair: null, textRequest: null };
     let frame = 0;
@@ -153,6 +178,15 @@
       if (className) result.className = className;
       if (text !== undefined) result.textContent = text;
       return result;
+    }
+
+    function labelSides(element, pair) {
+      element.replaceChildren();
+      const labels = sideLabels?.[pair.id];
+      for (const [i, side] of ['Left (A)', 'Right (B)'].entries()) {
+        const model = labels?.[state.order === 1 ? 1 - i : i];
+        element.append(node('span', '', side + ' · ' + (groupNames[model] || (sideLabels ? 'Unverified' : 'Checking…'))));
+      }
     }
 
     function announce(text) { $('announcement').textContent = text; }
@@ -225,7 +259,9 @@
           announce('Select and copy the stable pair reference.');
         }
       };
-      actions.append(full, text, copy);
+      const fronts = node('button', 'inspect-fronts', 'Check fronts');
+      fronts.onclick = () => openFronts(pair);
+      actions.append(full, fronts, text, copy);
       header.append(heading, actions);
       const packet = node('button', 'packet');
       packet.setAttribute('aria-label', `Enlarge pair ${index + 1}: anonymous sources A and B, three views each`);
@@ -243,7 +279,10 @@
         else openImage(pair, index);
       };
       packet.append(status, image);
-      card.append(header, packet);
+      const sides = node('div', 'sides');
+      sides.title = 'Generator identities for the operator. Judges receive only LEFT and RIGHT.';
+      labelSides(sides, pair);
+      card.append(header, sides, packet);
       image.src = imageUrl(pair.id);
       return card;
     }
@@ -281,7 +320,7 @@
 
     function layout(keepPosition = true) {
       if (!state.loaded || state.closed) return;
-      const headerHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height'));
+      const headerHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) + 26;
       const mainStyle = getComputedStyle($('main'));
       const availableWidth = $('main').clientWidth - parseFloat(mainStyle.paddingLeft) - parseFloat(mainStyle.paddingRight);
       const availableHeight = innerHeight - $('toolbar').getBoundingClientRect().height - parseFloat(mainStyle.paddingTop) - parseFloat(mainStyle.paddingBottom);
@@ -326,6 +365,8 @@
     }
 
     function openImage(pair, index) {
+      $('image-sides').dataset.pairId = pair.id;
+      labelSides($('image-sides'), pair);
       $('image-title').textContent = `Pair ${index + 1} · Full-size packet`;
       $('image-reference').textContent = pairReference(pair);
       $('full-image').alt = `Full-size anonymous pair packet ${pair.id}, order ${state.order + 1}`;
@@ -351,6 +392,132 @@
       } catch (error) {
         if (error.name !== 'AbortError') $('judge-text').textContent = `Could not load judge text (${error.message}). Choose a dimension to retry.`;
       } finally { if (!controller.signal.aborted) $('judge-text').setAttribute('aria-busy', 'false'); }
+    }
+
+    function heading(name, vector) {
+      const label = node('span', '', name + ' ');
+      if (!vector) { label.append('unavailable'); return label; }
+      const degrees = (Math.atan2(vector[0], vector[1]) * 180 / Math.PI + 360) % 360;
+      const arrow = node('span', 'needle', '↑');
+      arrow.style.transform = 'rotate(' + degrees + 'deg)';
+      arrow.setAttribute('aria-hidden', 'true');
+      label.append(arrow, ' ' + Math.round(degrees) % 360 + '°');
+      return label;
+    }
+
+    function nativePlan(plan) {
+      const figure = node('figure');
+      const plot = node('canvas');
+      plot.width = 360; plot.height = 160;
+      plot.setAttribute('aria-label', 'Positions of the archived bed parts on its footprint');
+      const points = [];
+      for (const [name, color] of [['pillow', '#375e9d'], ['foot towel', '#b95c12']]) {
+        for (let i = 0; i < plan[name].length; i += 3) {
+          points.push({ xy: plan[name].slice(i, i+2), color });
+        }
+      }
+      const all = plan.outline.concat(points.map(p => p.xy));
+      const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+      const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+      const scale = Math.min(330 / Math.max(w, .001), 130 / Math.max(h, .001));
+      const xy = p => [(360-w*scale)/2 + (p[0]-Math.min(...xs))*scale,
+                       (160-h*scale)/2 + (Math.max(...ys)-p[1])*scale];
+      const ctx = plot.getContext('2d');
+      ctx.beginPath();
+      plan.outline.forEach((point, i) => i ? ctx.lineTo(...xy(point)) : ctx.moveTo(...xy(point)));
+      ctx.closePath(); ctx.fillStyle = '#ece2c8'; ctx.fill(); ctx.strokeStyle = '#625f55'; ctx.stroke();
+      for (const p of points) {
+        ctx.beginPath(); ctx.arc(...xy(p.xy), 5, 0, Math.PI*2); ctx.fillStyle = p.color; ctx.fill();
+      }
+      figure.append(plot, node('figcaption', '', 'Native Blender origins in plan view. Blue: pillows. Orange: foot towel.'));
+      return figure;
+    }
+
+    function sofaProfile(profile) {
+      const figure = node('figure'), plot = node('canvas');
+      plot.width = 360; plot.height = 160;
+      plot.setAttribute('aria-label', 'Side profile of the archived sofa across its depth');
+      const [lo, hi] = profile.bounds;
+      const scale = Math.min(315/(hi[0]-lo[0]), 125/(hi[2]-lo[2]));
+      const ctx = plot.getContext('2d');
+      ctx.strokeStyle = '#45685f'; ctx.lineWidth = 2; ctx.beginPath();
+      for (const [i, p] of profile.points.entries()) {
+        const x = 20+(p[0]-lo[0])*scale, y = 135-(p[2]-lo[2])*scale;
+        if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#233933'; ctx.font = '12px system-ui'; ctx.fillText('Local +X →', 20, 152);
+      figure.append(plot, node('figcaption', '', 'Native sofa side profile. Each point is a topmost vertex within a depth interval across the middle half of the seat.'));
+      return figure;
+    }
+
+    function frontColumn(side, scene, pair) {
+      const section = node('section');
+      section.append(node('h3', '', (side === 'left' ? 'Left (A)' : 'Right (B)') + ' · ' + groupNames[scene.model]),
+                     node('small', '', scene.sceneId));
+      for (const item of scene.objects) {
+        const card = node('article');
+        card.append(node('strong', '', '#' + item.number + ' ' + item.label));
+        if (item.status === 'unmarked') {
+          card.append(node('span', '', ' · No front assigned'));
+        } else {
+          const status = node('p', item.status === 'pose agrees' ? '' : 'warning', item.status === 'pose agrees' ?
+            'Arrow follows the recorded pose in all three views.' : item.status);
+          const dirs = node('div', 'compare-headings');
+          dirs.append(heading('Source', item.vector), heading('Sheet', item.planVector));
+          card.append(node('p', '', item.meaning || ''), dirs, status);
+          if (item.basis) card.append(node('p', '', item.basis));
+          if (item.sourceOrientationDegrees != null) card.append(node('p', '', 'Model yaw ' + item.sourceOrientationDegrees + '° · original object ' + item.sourceObjectIndex));
+          if (item.asset || item.factory) card.append(node('small', '', item.asset || item.factory));
+          if (item.landmark) card.append(node('p', '', item.landmark));
+          if (item.nativePlan) card.append(nativePlan(item.nativePlan));
+          if (item.nativeProfile) card.append(sofaProfile(item.nativeProfile));
+          if (item.sourceFile) card.append(node('small', '', item.sourceFile + ' · row ' + item.sourceRow + ' '));
+          if (item.responseSha256) card.append(node('small', '', 'Source response SHA-256 ' + item.responseSha256 + ' '));
+          if (item.nativeAssetPreview) {
+            const show = node('button', '', 'Inspect native asset');
+            show.onclick = () => {
+              const img = node('img');
+              img.alt = 'Reconstruction from the identified native asset';
+              img.src = 'api/asset/' + encodeURIComponent(pair.id) + '/' + state.order + '/' + side + '/' + item.number;
+              img.onerror = () => { img.replaceWith(node('p', 'warning', 'Native preview unavailable.')); };
+              show.replaceWith(img);
+            };
+            card.append(show);
+          }
+          let source = item.sourceUrl;
+          if (item.factorySourcePath) source = 'https://github.com/princeton-vl/infinigen/blob/fb7991e06580639202a4687937082cb63e931eb0/infinigen/' + item.factorySourcePath;
+          if (source && source.startsWith('https://github.com/')) {
+            const link = node('a', '', 'Open source evidence');
+            link.href = source; link.target = '_blank'; link.rel = 'noreferrer noopener';
+            card.append(link);
+          }
+        }
+        section.append(card);
+      }
+      return section;
+    }
+
+    async function openFronts(pair) {
+      frontRequest?.abort();
+      const controller = new AbortController();
+      frontRequest = controller;
+      $('front-reference').textContent = pairReference(pair) + ' · Operator view';
+      $('front-results').textContent = 'Checking source scenes and frozen drawings…';
+      $('front-plan-img').src = imageUrl(pair.id);
+      $('front-dialog').showModal();
+      $('front-dialog').querySelector('.front-body').scrollTop = 0;
+      try {
+        const response = await fetch('api/fronts/' + encodeURIComponent(pair.id) + '/' + state.order, {signal: controller.signal, cache: 'no-store'});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        const columns = node('div', 'front-columns');
+        columns.append(frontColumn('left', data.left, pair), frontColumn('right', data.right, pair));
+        $('front-results').replaceChildren(node('p', '', 'Bearings are measured clockwise from the top of the plan. Each object lists the evidence for its physical front.'), columns);
+      } catch {
+        if (!controller.signal.aborted) $('front-results').textContent = 'Could not verify the source for this pair. Close and reopen to retry.';
+      }
     }
 
     function openMessage(pair) {
@@ -380,6 +547,13 @@
         }
         state.loaded = true;
         applyFilters(initial.get('pair'));
+        fetch('api/sides', { cache: 'no-store' }).then(r => {
+          if (!r.ok) throw new Error();
+          return r.json();
+        }).then(labels => { sideLabels = labels; }).catch(() => { sideLabels = {}; }).finally(() => {
+          state.cards.forEach((card, index) => labelSides(card.querySelector('.sides'), state.filtered[index]));
+          if ($('image-dialog').open) labelSides($('image-sides'), { id: $('image-sides').dataset.pairId });
+        });
       } catch (error) {
         $('summary').textContent = 'Pair index unavailable';
         $('notice').replaceChildren(node('h2', '', 'Could not load the pair index'), node('p', '', error.message));
@@ -409,6 +583,12 @@
     $('image-close').onclick = () => $('image-dialog').close();
     $('message-close').onclick = () => $('message-dialog').close();
     $('reference-close').onclick = () => $('reference-dialog').close();
+    $('front-close').onclick = () => $('front-dialog').close();
+    $('front-dialog').addEventListener('close', () => {
+      frontRequest?.abort();
+      $('front-plan-img').removeAttribute('src');
+      $('front-results').replaceChildren();
+    });
     $('message-dialog').addEventListener('close', () => { state.textRequest?.abort(); state.textPair = null; });
     $('image-dialog').addEventListener('close', () => $('full-image').removeAttribute('src'));
     $('image-scale').onclick = () => {
@@ -433,7 +613,7 @@
       } catch (error) { $('close-viewer').disabled = false; announce(`Could not close the viewer: ${error.message}`); }
     };
     document.addEventListener('keydown', event => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.closed || $('image-dialog').open || $('message-dialog').open || $('reference-dialog').open) return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.closed || document.querySelector('dialog[open]')) return;
       if (event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); goTo(state.current + (event.key === 'ArrowRight' ? 1 : -1)); }
     });

@@ -54,3 +54,13 @@ Validation covers quarter turns and oblique yaw, legacy-to-corrected conversion,
 identical cross-source renderings of identical annotated geometry, unknown-axis
 rejection, label equivalence, unchanged source digests and immutable image hashes.
 Prior votes are never transferred to corrected inputs.
+
+## Checking a numbered object in the operator gallery
+
+In **Check fronts**, locate the number in the original plan, then read the corresponding source entry. The comparison uses the saved generator pose and the arrow endpoints in the sealed source SVG for each view. It also checks that the arrow starts at the projected centre of the numbered object. The displayed direction passes the coordinate check when the difference is at most 0.1 degrees and the start is within 0.05 pixels. These tolerances allow for SVG coordinates rounded to hundredths of a pixel. A coordinate check alone cannot identify a headboard, a backrest or a cabinet opening.
+
+- **LayoutGPT** emits category-labelled boxes and yaw. The private operator lookup binds the original object index, label and box to the selected release row or retained API response. The entry identifies when only the ordered box is available. Visual confirmation of furniture landmarks requires a documented mesh realization using the original retrieval method.
+- **Infinigen** saves its asset-root transform. A factory rule explains where a part is normally placed. A check from a native Blender scene identifies the particular assembly and its measured landmarks. The gallery identifies which level of evidence is available for an object.
+- **SOILIE-3D** saves the chosen asset, transform and ordered Blender box corners. Where the retained runtime contains the named OBJ and correction entry, **Inspect native asset** shows the mesh and how the proposed front relates to it. The preview identifies any ambiguity in applying the import and correction rotations. An original room render provides another visual check when it can be matched to that exact scene.
+
+Operator source records and generator labels are separate from the frozen reviewer image and rubric.

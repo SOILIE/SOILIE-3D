@@ -127,6 +127,27 @@ class GalleryTests(unittest.TestCase):
         gallery.image(pair, 0)
         self.assertEqual(2, self.vault.reads.count(key))
 
+    def test_side_labels_follow_sealed_assignment_and_reject_a_single_wrong_side(self):
+        gallery = Gallery(self.vault, self.receipt)
+        rows = {r['assignmentId']: copy.deepcopy(r) for r in self.protocol['assignments']}
+        provenance = {}
+        for pair, (assignments, _) in gallery._rooms.items():
+            left_soilie = pair == sha(b'a-room')
+            for (order, _), key in assignments.items():
+                row = rows[key]
+                names = ['soilie', 'layoutgpt'] if left_soilie != bool(order) else ['layoutgpt', 'soilie']
+                for side, name in zip(('left', 'right'), names):
+                    row[side + 'Condition'] = name
+                    row[side + 'Source'] = pair + name
+                    role = 'soilie' if name == 'soilie' else 'baseline'
+                    provenance[row['pairId'] + ':' + role] = {'image': pair + name}
+        gallery._protocol = ({'sceneProvenance': provenance}, rows, {})
+        self.assertEqual(gallery.side_labels(), {sha(b'a-room'): ['soilie', 'layoutgpt'],
+                                                  sha(b'z-room'): ['layoutgpt', 'soilie']})
+        rows['a-room-access-1']['leftCondition'] = 'soilie'
+        with self.assertRaisesRegex(ValueError, 'labels disagree'):
+            gallery.side_labels()
+
     def test_bad_selectors_do_not_fetch(self):
         gallery = Gallery(self.vault, self.receipt)
         before = list(self.vault.reads)
