@@ -45,6 +45,15 @@ rooms. This quantifies the trade-off between sample size and comparability
 before targeted sampling. Recompute achieved balance on the final pairs
 when reporting the publication results.
 
+Changing only the density limit gives a different result. At controlled
+Infinigen's original one-third role requirement, tightening the density gap
+from 1.0 to 0.25 retains 82 of the 108 paired bedrooms. Reassigning the rooms
+at 0.25 still permits 108 one-to-one bedroom pairs. For living rooms, 116 of
+120 existing pairs pass and reassignment permits 119. At LayoutGPT's 40%
+role requirement, the 0.25 gap permits 112 bedroom pairs, compared with 118
+if density is ignored. Thus the broad Infinigen gap changes which bedrooms
+pair, even where it gives no increase in the number that can be paired.
+
 For the targeted continuation, add this detail to the Methods description
 once the corresponding generation and membership checks pass:
 

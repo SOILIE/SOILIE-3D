@@ -571,14 +571,15 @@ limit differences that could influence a review of placement.
   Controlled Infinigen pairs require at least one-third. In a six-item room
   these cutoffs require three and two shared items, respectively. The anchor
   item counts toward agreement.
-- **Furniture density.** A given set of objects can be easier to arrange on a
-  larger floor. For each room, density is the sum of the horizontal areas of
+- **Furniture density.** Suppose two rooms contain the same furniture, with
+  footprints totaling 6 m². A floor of 12 m² gives a density of 0.50. A
+  floor of 30 m² gives 0.20. The first room offers less space for circulation
+  even though the count and roles match. Density is the sum of the horizontal areas of
   the furniture bounding boxes divided by floor area. Each footprint contributes
   in full, so overlapping projections count twice and density can exceed 1.
   The absolute difference between paired densities must be at most 0.25 for
-  LayoutGPT and 1.0 for controlled Infinigen. For example, densities of 0.20
-  and 0.50 differ by 0.30. That pair fails the LayoutGPT density rule and passes
-  the Infinigen density rule.
+  LayoutGPT and 1.0 for controlled Infinigen. The example rooms differ by
+  0.30 and pass only the Infinigen density rule.
 
 **Why these values were used.** They are study-specific choices inherited
 from the earlier protocols. The LayoutGPT design allowed 40% role agreement
@@ -591,7 +592,8 @@ one-third in the subsequent protocol. The value 1.0 allowed much larger
 density differences in that comparison. The records give no empirical
 calibration for the numerical cutoffs. The same respective limits apply to
 bedrooms and living rooms in the four-condition review.
-[LayoutGPT design](https://github.com/SOILIE/SOILIE-3D/commit/9a1eeb7301ce6e9c2a5f4404e1bd93d081503b84)
+[Original workload strata](https://github.com/SOILIE/SOILIE-3D/commit/6d1019e7d7d737b43c763b97634a5be84cc74853)
+· [LayoutGPT design](https://github.com/SOILIE/SOILIE-3D/commit/9a1eeb7301ce6e9c2a5f4404e1bd93d081503b84)
 · [Controlled Infinigen design](https://github.com/SOILIE/SOILIE-3D/commit/6249813d971fee4462ab5ab8ab9f14372587e63e)
 · [Four-condition implementation](../cloud_benchmark/reviews.py)
 
@@ -612,7 +614,10 @@ assess sensitivity to the asymmetric cutoffs, identify the already-paired
 rooms in each group that also meet the common 40% and 0.25 limits. Report
 their denominators and estimates alongside the full groups. The historical
 two-thirds agreement subgroup provides an additional check where sample size
-permits. [Matching code](stimuli.py) · [Cohort selection](../cloud_benchmark/R2_CONTINUITY.md#cohort-selection-for-the-publication)
+permits. In particular, the matched review addresses placement at the observed
+furnishing loads. The full cohort's density distribution addresses the separate
+question of how sparsely or densely each generator furnishes rooms.
+[Matching code](stimuli.py) · [Cohort selection](../cloud_benchmark/R2_CONTINUITY.md#cohort-selection-for-the-publication)
 
 Controlled Infinigen front arrows use its canonical `Subpart.Front`
 convention: positive local X transformed by the final asset-root pose. This is
