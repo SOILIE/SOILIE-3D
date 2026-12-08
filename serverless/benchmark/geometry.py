@@ -16,10 +16,9 @@ import numpy as np
 from scipy.spatial import ConvexHull, QhullError
 from shapely.geometry import MultiPoint, MultiPolygon, Polygon
 from shapely.ops import unary_union
+from serverless.benchmark.support_policy import ARCHITECTURE, POLICY, gap_eligible
 
 SCHEMA_VERSION = 2
-ARCHITECTURE = frozenset({"wall", "floor", "ceiling", "door", "window", "blinds", "curtain", "opaque_window", "wooden_wall", "power_outlet", "switch"})
-WALL_MOUNTED = ARCHITECTURE | {"picture", "painting", "mirror", "clock"}
 
 
 def canonical_label(label):
@@ -117,8 +116,6 @@ def measure(scene):
         raise ValueError("A measured scene must contain furniture")
     boxes = [Box(item) for item in items]
     floor_indices = [index for index,item in enumerate(items) if item.get("supportEligible", True)]
-    if not floor_indices:
-        raise ValueError("A physical room must contain at least one floor-supported object")
     room = room_geometry(scene["room"])
     worst = [0.0] * len(boxes)
     pairs = []
@@ -138,8 +135,8 @@ def measure(scene):
         "furnitureDensity": sum(boxes[index].footprint.area for index in floor_indices)/room.area,
         "meanWorstEnvelopeOverlapPct": statistics.fmean(worst)*100,
         "maxEnvelopeOverlapPct": max(worst)*100,
-        "meanOutsideFootprintPct": statistics.fmean(outside.values())*100,
-        "maxOutsideFootprintPct": max(outside.values())*100,
+        "meanOutsideFootprintPct": statistics.fmean(outside.values())*100 if outside else None,
+        "maxOutsideFootprintPct": max(outside.values())*100 if outside else None,
         "envelopeOverlapPairs": pairs,
         "objects": [{"id": item["id"], "worstEnvelopeOverlapPct": worst[i]*100,
                      "outsideFootprintPct": outside[i]*100 if i in outside else None}
@@ -150,6 +147,8 @@ def measure(scene):
         "floorSupportGapCm": None, "objectSupportGapCm": None,
         "unavailable": {}, "boundaryObjectsMeasured": len(floor_indices),
     }
+    if not floor_indices:
+        metric['unavailable']['boundary'] = 'No floor-supported targets are present; floor-boundary intrusion is undefined.'
     solid = scene.get("solidMeshOverlap")
     if solid is None:
         metric["unavailable"]["solidOverlap"] = "The source artifact does not contain evaluated solid-mesh evidence."
@@ -187,10 +186,13 @@ def measure(scene):
         # superseded gap observations as physical-support evidence.
         methods = {('mesh-ray-samples', 2), ('mesh-ray-floor-contact', 3), ('mesh-vertical-contact', 3),
                    ('mesh-extremum-floor-contact', 3)}
-        samples = [item['support'] for item in items if (
+        observations = [item for item in items if (
             item.get('support', {}).get('source'), item.get('support', {}).get('samplingVersion')) in methods]
+        all_samples = [item['support'] for item in observations]
+        samples = [item['support'] for item in observations if gap_eligible(item, scene)]
+        metric['supportGapPolicy'] = POLICY
         if any(type(sample[key]) not in (int,float) or not math.isfinite(sample[key]) or sample[key] < 0
-               for sample in samples for key in ("gapM","belowFloorM") if sample[key] is not None):
+               for sample in all_samples for key in ("gapM","belowFloorM") if sample[key] is not None):
             raise ValueError("Measured support distances must be finite and non-negative")
         metric["supportObjectsMeasured"] = len(samples)
         metric['supportCategoryCounts'] = {kind: sum(sample.get('supportKind') == kind
@@ -203,9 +205,10 @@ def measure(scene):
                       if sample.get('supportKind') == kind and sample['gapM'] is not None]
             if values:
                 metric[target] = statistics.fmean(values)*100
-        if samples:
+        if all_samples:
             for source, target in (("gapM","supportGapCm"), ("belowFloorM","belowFloorCm")):
-                values = [sample[source] for sample in samples if sample[source] is not None]
+                values = [sample[source] for sample in (samples if source == 'gapM' else all_samples)
+                          if sample[source] is not None]
                 if values:
                     metric[target] = statistics.fmean(values)*100
             if metric["supportGapCm"] is None:

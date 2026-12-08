@@ -22,6 +22,8 @@ from serverless.benchmark.publish_comparison import LABELS, compare
 from serverless.cloud_benchmark.publication_views import model_summary, room_models, latency, positive, mesh_check_coverage
 from serverless.cloud_benchmark.staged_pilot import read, digest
 from serverless.cloud_benchmark.checkpoint import write_json
+from serverless.benchmark.support_policy import support_contacts
+from serverless.cloud_benchmark.gap_release_policy import validate_gap_evidence
 
 DEFAULT_EXPORTS = ('benchmark/layoutgpt-bedroom-timing-20', 'benchmark/layoutgpt-controlled',
                    'benchmark/layoutgpt-controlled-supplement', 'remote-inventory/layoutgpt',
@@ -142,7 +144,7 @@ def compile_all(backend, website, contacts, output, inventory_root=None,
         metrics=measure(scene)
         by_id[identity]={'sceneId':identity,'model':scene['model'],'roomType':scene['roomType'],'metrics':metrics}
         support_rooms[identity]={'sceneId':identity,'model':scene['model'],'roomType':scene['roomType'],
-            'objects':[dict(id=o['id'],label=o['label'],**o['support']) for o in scene['objects'] if o.get('support')]}
+            'objects':support_contacts(scene)}
         native_records.append({'sceneId':identity,**contact})
         changed.append({'scene':scene,'metrics':metrics})
     if len(native_records)!=569: raise ValueError('Every native geometry room needs contact verification')
@@ -195,6 +197,10 @@ def compile_all(backend, website, contacts, output, inventory_root=None,
         scale['rooms'].append({'sceneId':identity,'roomType':'living_room','sourceRoomId':source_id,
             'sceneSha256':digest(scene),'metadataSha256':digest(metadata.read_bytes()),'metresPerPixel':mpp,
             'roomAreaM2':physical_metrics['roomArea'],'connectedClearancePct':physical_metrics['connectedClearancePct']})
+    # Unchanged cohort rows are saved inputs, not newly measured observations.
+    # Reject stale scores before writing any derived timing or measurements.
+    support['rooms']=list(support_rooms.values())
+    validate_gap_evidence(list(by_id.values()), support)
     # Rebuild timing from receipts, not from whichever scenes happened to match
     # an AI pair. Never pool different CPUs into one latency distribution.
     timed=old_infinigen_timing(scratch,original)

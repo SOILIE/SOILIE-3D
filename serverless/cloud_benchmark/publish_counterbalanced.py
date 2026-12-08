@@ -10,6 +10,7 @@ from serverless.benchmark.stream_archive import upload
 from serverless.cloud_benchmark.staged_pilot import read, digest
 from serverless.cloud_benchmark.full_review import bucket
 from serverless.cloud_benchmark.audited_review_release import counts
+from serverless.cloud_benchmark.gap_release_policy import validate_gap_evidence
 
 PREFIX='files/outputs/website-comparisons/'
 FILES=('comparison.json','status.json','room-measurements.json','support-measurements.json',
@@ -24,6 +25,10 @@ def validate(directory):
     document=read(directory/'comparison.json')
     expected=document.pop('evidenceDigest')
     if digest(document)!=expected: raise ValueError('Comparison changed after compilation')
+    records=read(directory/'room-measurements.json')
+    validate_gap_evidence(records['rows'], read(directory/'support-measurements.json'),
+        read(directory/'box-support-measurements.json') if 'boxSupport' in document else None,
+        document.get('boxSupport'))
     manifest=read(directory/'review-manifest.json')
     if document['aiReview']['protocolSha256']!=manifest['protocolSha256'] or not manifest['audit']['passed']:
         raise ValueError('Unverified review provenance')
@@ -52,7 +57,6 @@ def validate(directory):
             for row in dimensions:
                 actual=counts([p for p in responses['pairs'] if p['roomType']==room and p['profile']==row['id']])
                 if any(row[k]!=v for k,v in actual.items()) or actual['pairs']!=120: raise ValueError('Chart differs from responses')
-    records=read(directory/'room-measurements.json')
     totals=Counter(r['model'] for r in records['rows'])
     if len({r['sceneId'] for r in records['rows']})!=len(records['rows']) or dict(totals)!={m:r['n'] for m,r in document['models'].items()}:
         raise ValueError('Geometry counts differ')

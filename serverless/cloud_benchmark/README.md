@@ -482,7 +482,11 @@ archive, verifies every source hash, and computes vertical box separation on
 local CPUs. LayoutGPT uses the already verified source-room metre scale.
 No meshes, layouts or AI judgments are regenerated. Boxes with tilted faces
 use convex-face constraints, not world-axis-aligned height approximations.
-Ceiling/wall-mounted categories are excluded by one shared category policy.
+The same target policy applies to box and mesh gaps. It excludes mounted
+categories and instances identified as attached to a wall or ceiling. A
+wall shelf can still support another eligible object. Per-room means use
+the remaining observations, and rooms with no eligible observations are
+omitted from the corresponding gap summary.
 The floor is a reference plane: floor holes and furniture's empty internal
 spaces are outside this diagnostic. Touching or crossing boxes have zero
 separation, which is not evidence of real mesh contact or stable support.

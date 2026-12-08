@@ -79,15 +79,15 @@ def aggregate(rows):
 
 def write_support_evidence(rows, output):
     """Compact, inspectable contacts backing the support charts, without meshes."""
+    from serverless.benchmark.support_policy import POLICY, support_contacts
     observations = []
     for row in rows:
         scene = row['scene']
-        contacts = [dict(id=obj['id'], label=obj['label'], **obj['support'])
-                    for obj in scene['objects'] if obj.get('support')]
+        contacts = support_contacts(scene)
         if contacts:
             observations.append({'model': scene['model'], 'sceneId': scene['id'],
                                  'roomType': scene['roomType'], 'objects': contacts})
-    document = {'schemaVersion': 1, 'units': 'm', 'rooms': observations,
+    document = {'schemaVersion': 1, 'units': 'm', 'supportGapPolicy': POLICY, 'rooms': observations,
                 'aggregation': 'Average gaps over measured objects in each support category within each room; then give measured rooms equal weight. Missing categories are not zero.'}
     (output/'support-measurements.json').write_text(json.dumps(document, separators=(',', ':')), encoding='utf-8')
 

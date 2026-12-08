@@ -44,7 +44,7 @@ CONTROLLER_STDLIB_EXTERNAL_LINKS = {
 IMPLEMENTATIONS = (
     'baseline_extension_run.py', 'run_infinigen.py', 'infinigen_controlled_entry.py',
     'infinigen_task.py', 'import_infinigen.py', 'export_infinigen.py',
-    'infinigen_metadata.py', 'geometry.py', 'mesh_support.py', 'solid_overlap.py',
+    'infinigen_metadata.py', 'geometry.py', 'mesh_support.py', 'support_policy.py', 'solid_overlap.py',
     'stimuli.py', 'review_annotations.py', 'archive.py', 'stream_archive.py',
     'supervise.py', 'timing.py', 'run_batch.py', 'expand_infinigen.py',
     'native_isolation.py', 'infinigen_isolation.Dockerfile',
@@ -452,6 +452,10 @@ def public_scene(raw, task):
             obj['transform'] = [vector(row, 4) for row in transform]
         if 'supportEligible' in item:
             obj['supportEligible'] = boolean(item['supportEligible'])
+        if 'supportMount' in item:
+            if item['supportMount'] not in (None, 'wall', 'ceiling'):
+                raise ValueError('Unknown native attachment kind')
+            obj['supportMount'] = item['supportMount']
         if item.get('frontConvention') != 'Infinigen canonical Subpart.Front local +X axis':
             raise ValueError('Unknown native front convention')
         obj.update(frontDirection=vector(item['frontDirection'], 2),
@@ -469,6 +473,8 @@ def public_scene(raw, task):
         'inventoryScope': 'Model-native count-conditioned Infinigen inventory; not cross-model semantic equivalence'}
     for key in ('stateSha256', 'exporterSha256', 'metadataImporterSha256', 'supportSamplerSha256', 'blendSha256'):
         public_provenance[key] = sha(provenance[key])
+    if 'supportPolicySha256' in provenance:
+        public_provenance['supportPolicySha256'] = sha(provenance['supportPolicySha256'])
     implementation = provenance['controlImplementation']
     allowed = ('infinigen_controlled_entry.py', 'infinigen_task.py')
     if not isinstance(implementation, dict) or set(implementation) != set(allowed):

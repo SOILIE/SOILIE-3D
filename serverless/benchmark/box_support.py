@@ -11,24 +11,31 @@ import statistics
 
 from scipy.optimize import linprog
 
-from serverless.benchmark.geometry import Box, WALL_MOUNTED, canonical_label, furniture
+from serverless.benchmark.geometry import Box, furniture
+from serverless.benchmark.support_policy import gap_eligible
 
-METHOD = 'vertical-enclosing-box-separation-v2'
+METHOD = 'vertical-enclosing-box-separation-v3'
 EPSILON_M = 1e-7
-MOUNTED = WALL_MOUNTED | {'ceiling_lamp', 'pendant_lamp', 'ceiling_light',
-                          'wall_lamp', 'wall_light', 'wall_shelf', 'wall_art'}
 
 
-def reclassify_measurement(record):
+def reclassify_measurement(record, scene=None):
     """Reapply target eligibility without recomputing unchanged geometry.
 
     A target's eligibility does not change its availability as a candidate
     support for another object. Existing per-object distances remain valid.
     """
     from copy import deepcopy
+    if (record.get('method') != METHOD and scene is None
+            and record.get('model') not in {'soilie', 'layoutgpt'}):
+        raise ValueError('Legacy box targets require original source geometry to recover native mount evidence')
     result = deepcopy(record)
-    removed = [o for o in result['objects'] if canonical_label(o['label']) in MOUNTED]
-    result['objects'] = [o for o in result['objects'] if canonical_label(o['label']) not in MOUNTED]
+    sources = {o['id']:o for o in scene['objects']} if scene is not None else {}
+    if scene is not None and any(o['id'] not in sources for o in result['objects']):
+        raise ValueError('Saved distance has no matching source object')
+    def eligible(obj):
+        return gap_eligible(sources.get(obj['id'], obj), scene)
+    removed = [o for o in result['objects'] if not eligible(o)]
+    result['objects'] = [o for o in result['objects'] if eligible(o)]
     result['excludedObjects'] = sorted(set(result['excludedObjects']) | {o['id'] for o in removed})
     result['method'] = METHOD
     for target, source, kind in [('gapCm','gapCm',None), ('floorGapCm','gapCm','floor'),
@@ -84,7 +91,7 @@ def measure_box_support(scene):
     for index, (item, box) in enumerate(zip(items, boxes)):
         # Apply one category policy across sources; do not use generator-specific
         # mesh-support tags to give a dataset more favourable box candidates.
-        if canonical_label(item['label']) in MOUNTED:
+        if not gap_eligible(item, scene):
             excluded.append(item['id']); continue
         gap = max(0.0, float(box.low[2] - floor))
         support_id = None; kind = 'floor'

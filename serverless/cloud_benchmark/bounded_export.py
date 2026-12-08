@@ -38,6 +38,7 @@ CODE_FILES = ('serverless/cloud_benchmark/bounded_export.py',
               'serverless/cloud_benchmark/evidence_store.py',
               'serverless/cloud_benchmark/evidence.py',
               'serverless/benchmark/geometry.py',
+              'serverless/benchmark/support_policy.py',
               'serverless/benchmark/reobserve_contacts.py',
               'serverless/common/object_counts.py')
 

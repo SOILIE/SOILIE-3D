@@ -288,8 +288,18 @@ Support observations identify the nearest sampled mesh below the object as
 on a table is measured against that table, not against the floor. The floor and
 object categories each average only their measured objects within a room;
 absent categories remain unavailable rather than zero. Published distributions
-then give each measured room equal weight. Wall-mounted objects are not tested
-for vertical support, but their meshes may support other objects.
+then give each measured room equal weight. The downward-gap analysis omits
+objects intended to hang from a ceiling or wall from both the numerator and
+the denominator. For example, the empty space beneath a pendant light is
+intentional. A wall shelf is excluded as a target, while a book resting on
+that shelf can still be measured against it. A room with no eligible gap
+observations contributes no gap value.
+
+Box and mesh measurements use the same [target policy](support_policy.py).
+It recognizes explicit mounted categories and recorded wall or ceiling
+attachment, including native Infinigen relations. A generic lamp, TV or shelf
+remains eligible when its only evidence is a label or a position near a wall.
+LayoutGPT contributes box measurements where its physical scale is known.
 
 `settle_saved.py` restores saved placements without repeating selection or the
 relational solver. It checks asset checksums, reconstructs the import/front

@@ -160,6 +160,7 @@ def compile_cloud(grid, baseline, output):
     root=Path(__file__).resolve().parents[2]
     code_digest=sha(b''.join((root/name).read_bytes() for name in (
         'serverless/benchmark/geometry.py','serverless/benchmark/publish_comparison.py',
+        'serverless/benchmark/support_policy.py',
         'serverless/cloud_benchmark/evidence.py')))
     rows=[]; provenance=[]
     for index,task in enumerate(requests):

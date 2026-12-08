@@ -14,14 +14,16 @@ from pathlib import Path
 import shutil
 
 from serverless.benchmark.archive import packed
-from serverless.benchmark.box_support import METHOD, MOUNTED, measure_box_support
+from serverless.benchmark.box_support import METHOD, measure_box_support
+from serverless.benchmark.support_policy import MOUNTED, MOUNTED_PREFIXES
 from serverless.benchmark.geometry import summarize
 from serverless.cloud_benchmark.checkpoint import write_json
 from serverless.cloud_benchmark.staged_pilot import read, digest
 
 PREFIX='files/outputs/website-comparisons/'
 METHODS = (
-    'For each furniture instance except architecture and explicitly wall/ceiling-mounted categories, measure the smallest '
+    'For each furniture instance except architecture, explicitly wall/ceiling-mounted categories, and instances '
+    'with recorded native wall/ceiling attachment evidence, measure the smallest '
     'nonnegative downward translation to the horizontal floor reference plane or an enclosing '
     'furniture box with a lower bottom and positive overlapping plan area. Architectural boxes '
     'are excluded from candidate supports for all models. Same-assembly parts are excluded. '
@@ -96,6 +98,7 @@ def compile_boxes(publication, output, cache):
             if len(results)%1000==0:print(json.dumps({'measuredRooms':len(results),'total':len(source)}),flush=True)
     results.sort(key=lambda r:r['sceneId'])
     payload={'schemaVersion':1,'method':METHOD,'methods':METHODS,'excludedCategories':sorted(MOUNTED),
+             'excludedCategoryPrefixes':list(MOUNTED_PREFIXES),
              'archiveManifestSha256':digest(manifest),'rooms':results}
     packed(payload); write_json(output/'box-support-measurements.json',payload)
     document=read(publication/'comparison.json')

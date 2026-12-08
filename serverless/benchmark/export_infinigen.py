@@ -22,6 +22,7 @@ from serverless.benchmark.infinigen_metadata import (asset_label, generated_inst
                                                      floor_surface_projection,
                                                      vertically_supported)
 from serverless.benchmark.mesh_support import sample_support
+from serverless.benchmark.support_policy import native_mount
 from serverless.benchmark.solid_overlap import measure as measure_solid_overlap
 from infinigen.core import tagging, tags
 
@@ -151,6 +152,7 @@ def main():
         objects.append({"id":identifier,"assemblyId":identifier,"label":asset_label(record),"kind":"furniture",
                         "corners":corners,"transform":[list(row) for row in root.matrix_world],"meshParts":parts,
                         "sourceTags":record["tags"],"supportEligible":vertically_supported(record),
+                        "supportMount":native_mount(record),
                         "frontDirection":source_front_direction(root),
                         "frontConvention":"Infinigen canonical Subpart.Front local +X axis"})
     for obj in objects:

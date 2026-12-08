@@ -21,11 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-ARCHITECTURE = {
-    "window", "opaque_window", "blinds", "curtain", "wall", "wooden_wall",
-    "door", "floor", "ceiling", "switch", "power_outlet",
-}
-WALL_MOUNTED = ARCHITECTURE | {"clock", "picture", "painting", "mirror"}
+from serverless.benchmark.support_policy import ARCHITECTURE, gap_eligible
+
 
 
 def corners(obj):
@@ -89,7 +86,7 @@ def snapshot(inputs, stage, measure_support=False, measure_solids=False):
     if measure_support:
         from serverless.benchmark.mesh_contact import measure_contacts
         contacts = measure_contacts([(row['id'], inputs[row['id']]['blender_obj']) for row in objects
-                                     if row['label'] not in WALL_MOUNTED], meshes, floor_z)
+                                     if gap_eligible(row)], meshes, floor_z)
         for row in objects:
             if row['id'] in contacts:
                 row['support'] = contacts[row['id']]

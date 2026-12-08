@@ -112,6 +112,39 @@ class GeometryTests(unittest.TestCase):
                         'gapM':.0000005,'belowFloorM':0,'supportKind':'object','supportId':'base'}
         self.assertAlmostEqual(.00005, measure(scene(a))['objectSupportGapCm'])
 
+    def test_mounted_saved_support_is_removed_only_from_gap_metrics(self):
+        from copy import deepcopy
+        a, b = item('chair',[1,1,.5]), item('lamp',[3,3,2])
+        for obj, gap in ((a,.01),(b,1.5)):
+            obj['support'] = {'source':'mesh-ray-samples','samplingVersion':2,
+                              'gapM':gap,'belowFloorM':.01,'supportKind':'floor'}
+        layout = scene(a,b)
+        before = measure(layout)
+        b['label'] = 'ceiling light'
+        frozen = deepcopy(layout)
+        result = measure(layout)
+        self.assertEqual(1, result['supportObjectsMeasured'])
+        self.assertAlmostEqual(1, result['supportGapCm'])
+        self.assertEqual({'floor':1,'object':0,'architecture':0,'unclassified':0},result['supportCategoryCounts'])
+        for key in before.keys() - {'supportGapCm','floorSupportGapCm','supportObjectsMeasured','supportCategoryCounts'}:
+            self.assertEqual(before[key], result[key], key)
+        self.assertEqual(frozen, layout)
+
+    def test_all_native_targets_mounted_keeps_room_and_overlap_evidence(self):
+        obj = item('shelf',[1,1,2])
+        obj.update(supportEligible=False, support={'source':'mesh-ray-samples',
+                   'samplingVersion':2, 'gapM':1.5, 'belowFloorM':0, 'supportKind':'floor'})
+        layout = scene(obj)
+        layout.update(schemaVersion=2, model='infinigen_controlled', stage='original-final-coarse',
+                      provenance={'stateSha256':'verified','blenderVersion':'4','exporterSha256':'verified'})
+        result = measure(layout)
+        self.assertEqual(1, result['objectCount'])
+        self.assertEqual(0, result['maxEnvelopeOverlapPct'])
+        self.assertEqual(0, result['supportObjectsMeasured'])
+        self.assertEqual(0, result['boundaryObjectsMeasured'])
+        self.assertIsNone(result['supportGapCm'])
+        self.assertIsNone(result['meanOutsideFootprintPct'])
+
     def test_floor_holes_are_not_usable_room_area(self):
         layout = scene(item("a", [2,2,.5]))
         layout["room"]["holes"] = [[[1,1],[3,1],[3,3],[1,3]]]

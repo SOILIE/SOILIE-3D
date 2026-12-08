@@ -48,7 +48,8 @@ def main():
     args.output.mkdir(parents=True,exist_ok=True)
     hashes={str(path.relative_to(ROOT)):hashlib.sha256(path.read_bytes()).hexdigest() for path in
         (Path(__file__),ROOT/'modules/support_settlement.py',ROOT/'serverless/benchmark/mesh_contact.py',
-         ROOT/'serverless/benchmark/settle_saved.py',ROOT/'serverless/runtime-assets.json')}
+         ROOT/'serverless/benchmark/settle_saved.py',ROOT/'serverless/benchmark/support_policy.py',
+         ROOT/'serverless/runtime-assets.json')}
     rotations=render.load_rotations()
     for path in sorted(args.input.glob('*.json')):
         raw=path.read_bytes(); row=json.loads(raw)

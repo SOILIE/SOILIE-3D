@@ -1,6 +1,7 @@
 """Interpret official solver metadata without inferring rooms from box positions."""
 import math
 import re
+from serverless.benchmark.support_policy import native_mount
 
 
 def has_tag(record, tag):
@@ -58,11 +59,7 @@ def asset_label(record):
 
 def vertically_supported(record):
     """Wall and ceiling mounts need a different diagnostic than a floor gap."""
-    if has_tag(record, "wall-decoration") or has_tag(record, "ceiling-light"):
-        return False
-    parents = [tag for relation in record["relations"]
-               for tag in relation.get("relation", {}).get("parent_tags", [])]
-    return "Subpart(support)" in parents or not any(tag in parents for tag in ("Subpart(wall)", "Subpart(ceiling)"))
+    return native_mount(record) is None
 
 
 def largest_coplanar_surface(horizontal, tolerance=1e-5):

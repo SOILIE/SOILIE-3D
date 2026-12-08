@@ -170,8 +170,10 @@ def correction(attempt, rotations, audit_original=False, observe_only=False):
                     audit.append({'id': row['id'], 'savedGapM': expected, 'restoredGapM': observation['gapM']})
             if observe_only:
                 from serverless.benchmark.mesh_contact import measure_contacts
-                contacts = measure_contacts([(row['id'],objects[row['id']]) for row in movable], all_objects, room['floorZ'])
-                for row in movable:
+                from serverless.benchmark.support_policy import gap_eligible
+                targets = [row for row in movable if gap_eligible(row, final)]
+                contacts = measure_contacts([(row['id'],objects[row['id']]) for row in targets], all_objects, room['floorZ'])
+                for row in targets:
                     row['support'] = contacts[row['id']]
                 return result, {'moves': [], 'correctionSeconds': 0, 'restorationAudit': audit}
         before = time.perf_counter()
@@ -253,6 +255,7 @@ def main():
                       'samplerSha256': checksum(Path(__file__).with_name('mesh_support.py')),
                       'observerSha256': checksum(Path(__file__).with_name('capture_model.py')),
                       'contactObserverSha256': checksum(Path(__file__).with_name('mesh_contact.py')),
+                      'supportPolicySha256': checksum(Path(__file__).with_name('support_policy.py')),
                       'solidOverlapSha256': checksum(Path(__file__).with_name('solid_overlap.py')),
                       'assetManifestSha256': checksum(manifest_path),
                       'observeOnly': args.observe_only}

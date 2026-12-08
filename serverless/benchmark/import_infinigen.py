@@ -117,6 +117,7 @@ def main():
         # A new exporter revision must never accidentally reuse an older capture.
         expected = {"exporterSha256":sha256(exporter),"metadataImporterSha256":sha256(exporter.with_name("infinigen_metadata.py")),
                     "supportSamplerSha256":sha256(exporter.with_name("mesh_support.py")),
+                    "supportPolicySha256":sha256(exporter.with_name("support_policy.py")),
                     "blendSha256":sha256(directory/"scene.blend"),
                     "stateSha256":sha256(directory/"solve_state.json")}
         receipt = directory/"geometry-receipt.json"

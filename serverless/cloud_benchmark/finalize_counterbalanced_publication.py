@@ -16,6 +16,7 @@ from serverless.cloud_benchmark.publication_views import model_summary, room_mod
 from serverless.cloud_benchmark.checkpoint import write_json
 from serverless.cloud_benchmark.staged_pilot import read, digest
 from serverless.benchmark.cost import worker_scenario
+from serverless.cloud_benchmark.gap_release_policy import validate_gap_evidence
 
 FLOOR_FIELDS = ('roomArea','furnitureDensity','meanOutsideFootprintPct','maxOutsideFootprintPct','connectedClearancePct')
 
@@ -25,6 +26,9 @@ def finalize(website, floors, output, cloud=None):
     source=website/'benchmarks'
     document=read(source/'comparison.json')
     public=read(source/'room-measurements.json')
+    # This floor-only refresh retains historical support scores. They must
+    # already have been reaggregated under the current target policy.
+    validate_gap_evidence(public['rows'], read(source/'support-measurements.json'))
     measured={row['sceneId']:row for row in public['rows']}
     original=read(floors/'original-rows.json')['rows']
     boundary_records=[]

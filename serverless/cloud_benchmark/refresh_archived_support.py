@@ -12,6 +12,8 @@ from serverless.cloud_benchmark.publication_views import model_summary, room_mod
 from serverless.cloud_benchmark.refine_box_classification import refine
 from serverless.cloud_benchmark.staged_pilot import read, digest
 from serverless.cloud_benchmark.publish import timing_conditions
+from serverless.benchmark.support_policy import support_contacts
+from serverless.cloud_benchmark.gap_release_policy import validate_gap_evidence
 
 
 def validate_replay(result, original):
@@ -70,7 +72,7 @@ def refresh(directory, replays, sources, protocol, cohort, output):
         changed.append(row)
         old_metrics=by_id[identifier]['metrics']
         by_id[identifier]['metrics']=metrics
-        support_index[identifier]['objects']=[dict(id=o['id'],label=o['label'],**o['support']) for o in scene['objects'] if o.get('support')]
+        support_index[identifier]['objects']=support_contacts(scene)
         box_index[identifier].update(geometrySha256=digest(packed(row)),sourceSceneSha256=digest(scene),**measure_box_support(scene))
         for stage in document['beforeAfter']:
             if stage['id']==identifier: stage['final']=metrics['meanWorstEnvelopeOverlapPct']
@@ -94,6 +96,7 @@ def refresh(directory, replays, sources, protocol, cohort, output):
         source_time=next(r for r in timing if str(r['seed'])==identifier.rsplit('-',1)[1])
         source_time['correctionSeconds']+=result['correction']['correctionSeconds']
     rows=[{'scene':{'id':r['sceneId'],'model':r['model'],'roomType':r['roomType']},'metrics':r['metrics']} for r in public['rows']]
+    validate_gap_evidence(rows, supports, boxes)
     document['models']={m:model_summary(m,[r for r in rows if r['scene']['model']==m]) for m in LABELS}
     document['modelsByRoomType']=room_models(rows);document['comparisons']=compare(rows)
     document['timing']['soilieConditions']=timing_conditions(timing)
