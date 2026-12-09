@@ -710,14 +710,7 @@ def objects_back_against_nearest_wall(current_rotations):
     return current_rotations
 
 
-def rotate_object_pairs(current_rotations):
-    side_to_angle = {
-        'front': 0,
-        'left': 90,
-        'back': 180,
-        'right': 270
-    }
-
+def rotate_object_pairs(inputs, current_rotations):
     curr_object_names = [name[:-5] for name in current_rotations.keys()]
     curr_asset_names = list(current_rotations.keys())
 
@@ -726,15 +719,35 @@ def rotate_object_pairs(current_rotations):
             ['sofa', 'coffee_table'], ['sofa', 'table'],['sofa_chair', 'coffee_table'],
             ['sofa_chair', 'table']],
         'front-front': [['chair', 'desk'], ['office_chair', 'desk'], ['sofa', 'tv'],
-            ['sofa', 'tv_stand'], ['sofa_chair', 'tv'], ['sofa_chair', 'tv_stand']]
+            ['sofa', 'tv_stand'], ['sofa_chair', 'tv'], ['sofa_chair', 'tv_stand']],
+        'same-direction': [('night_stand', 'bed')],
     }
 
-    def normalize_angle(angle):
-        return angle % 360
-
     for rule, pairs in object_pairs.items():
-        for pair in pairs:
-            obj_name1, obj_name2 = pair[0], pair[1]
+        for obj_name1, obj_name2 in pairs:
+            if rule == 'same-direction':
+                followers = [row['blender_obj'] for key, row in inputs.items()
+                             if key.partition('.')[0] == obj_name1]
+                targets = {key: row['blender_obj'] for key, row in inputs.items()
+                           if key.partition('.')[0] == obj_name2}
+                if not followers or not targets:
+                    continue
+
+                # Each follower copies its nearest target's heading before collision
+                # handling. Equal XY center distances are resolved by model input ID.
+                centers = {key: get_centroid(obj) for key, obj in targets.items()}
+                for follower in followers:
+                    center = get_centroid(follower)
+                    target_key = min(centers, key=lambda key: (
+                        hypot(centers[key].x - center.x, centers[key].y - center.y), key))
+                    heading = current_rotations[targets[target_key].name]
+                    delta = heading - current_rotations[follower.name]
+                    if delta:
+                        follower.rotation_euler.z += radians(delta)
+                        current_rotations[follower.name] = heading
+                bpy.context.view_layer.update()
+                continue
+
             if obj_name1 not in curr_object_names or obj_name2 not in curr_object_names:
                 continue # both objects need to exist in scene
             obj1 = bpy.data.objects[curr_asset_names[curr_object_names.index(obj_name1)]]
@@ -1681,7 +1694,7 @@ def visualize(inputs):
     current_rotations = objects_back_against_nearest_wall(current_rotations)
 
     # Rotate pairs of objects to face each other correctly
-    current_rotations = rotate_object_pairs(current_rotations)
+    current_rotations = rotate_object_pairs(inputs, current_rotations)
 
     # Translate overlapping objects
     adjust_overlapping_objects(inputs)

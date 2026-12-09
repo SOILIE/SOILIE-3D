@@ -27,7 +27,8 @@ REVIEWED_MAINTENANCE = {
     "modules/png2gif.py": "ec1ff753dbe970f303f7c8c5668cd7d9715773b54cc73613a01f17ffdf2ccc32",
     "modules/prepare_data.py": "88ba4660ee6374adc61c243cbfb89667b8441947051d6be0bfedb40e82919eab",
     "modules/recency.py": "93aa5e7fa3149edd3bb2fd06fec1e9a801f45e61cdaff9dad5bb9540f40c75d9",
-    "modules/render.py": "361430a0520182981f3bdcd29e815710188444cde7ca6221336e2bc51cfca929",
+    # Includes the nearest-bed heading rule exercised by the Blender pair fixture.
+    "modules/render.py": "122c9302577fe9c6c04c16f897882d36b53a4626b6c25ca0d0e30f5fe781fcad",
     "modules/source_geometry.py": "f3e95aae25e83574a8a5c565d98c551a3eba3fbffc6a23f27893f61cb403aba8",
     # Mounted window assemblies remain fixed, but cannot support furniture.
     "modules/support_settlement.py": "446489f8489ce97e4e5129bdf967b3b6813dbc25c491d079b0757920ee432f01",

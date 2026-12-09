@@ -1,5 +1,6 @@
 """Behavioral regressions for real Blender placement and mesh settlement."""
 from pathlib import Path
+from math import cos, radians, sin
 import sys
 import random
 import unittest
@@ -27,6 +28,33 @@ def values(obj, size='medium', diameter=1):
 
 
 class PlacementRecovery(unittest.TestCase):
+    def test_pair_orientations_include_all_nightstands_and_break_exact_ties_by_input_id(self):
+        # Bed.1 is inserted first and is nearer in height. The stand midway in
+        # plan must still follow bed, while the second stand follows bed.1.
+        rows = [
+            ('bed.1', 'bed_0001.001', (2, 0, 0), 270, 270),
+            ('night_stand', 'night_stand_0004', (0, 0, 0), 180, 90),
+            ('night_stand.1', 'night_stand_0004.001', (1.5, 0, 9), 0, 270),
+            ('bed', 'bed_0001', (-2, 0, 9), 90, 90),
+            ('chair', 'chair_0001', (3, 1, 0), 0, 90),
+            ('desk', 'desk_0001', (3, 4, 0), 0, 270),
+            ('sofa', 'sofa_0001', (8, 0, 0), 90, 180),
+            ('coffee_table', 'coffee_table_0001', (5, 0, 0), 90, 90),
+        ]
+        inputs = {key: values(cube(name, xyz)) for key, name, xyz, _, _ in rows}
+        for reverse in (False, True):
+            rotations = {name: initial for _, name, _, initial, _ in rows}
+            for key, _, _, initial, _ in rows:
+                inputs[key]['blender_obj'].rotation_euler.z = radians(initial)
+            bpy.context.view_layer.update()
+            ordered = dict(reversed(list(inputs.items()))) if reverse else inputs
+            render.rotate_object_pairs(ordered, rotations)
+            for key, name, _, _, expected in rows:
+                self.assertEqual(rotations[name], expected, key)
+                world = inputs[key]['blender_obj'].matrix_world
+                self.assertAlmostEqual(world[0][0], cos(radians(expected)), places=5, msg=key)
+                self.assertAlmostEqual(world[1][0], sin(radians(expected)), places=5, msg=key)
+
     def setUp(self):
         for obj in list(bpy.data.objects):
             bpy.data.objects.remove(obj, do_unlink=True)
@@ -131,7 +159,7 @@ class PlacementRecovery(unittest.TestCase):
                 render.adjust_objects_to_floor()
                 render.expand_floor()
                 rotations = render.objects_back_against_nearest_wall(rotations)
-                render.rotate_object_pairs(rotations)
+                render.rotate_object_pairs(inputs, rotations)
                 window = inputs['window']['blender_obj']
                 curtain = inputs['curtain']['blender_obj']
                 walls = [obj for obj in bpy.context.scene.objects if 'Wall' in obj.name]
