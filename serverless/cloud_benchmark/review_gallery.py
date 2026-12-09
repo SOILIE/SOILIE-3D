@@ -66,6 +66,13 @@ class GalleryHandler(BaseHTTPRequestHandler):
         if route == 'api/pairs':
             self.reply(200, self.server.catalog, 'application/json; charset=utf-8')
             return
+        if route == 'api/reviewer-prompts':
+            try:
+                self.reply(200, json.dumps(self.server.gallery.reviewer_prompts(), allow_nan=False).encode(),
+                           'application/json; charset=utf-8')
+            except (ValueError, KeyError, OSError, RuntimeError):
+                self.reply(502, b'Could not verify the frozen reviewer prompts.')
+            return
         if route == 'api/sides':
             try:
                 self.reply(200, json.dumps(self.server.gallery.side_labels()).encode(),
@@ -74,6 +81,14 @@ class GalleryHandler(BaseHTTPRequestHandler):
                 self.reply(502, b'Could not verify the generator on each side.')
             return
         parts = route.split('/') if route else []
+        if len(parts) == 4 and parts[:2] == ['api', 'reviewer-message']:
+            try:
+                self.reply(200, self.server.gallery.reviewer_message(unquote(parts[2]), unquote(parts[3])).encode())
+            except KeyError:
+                self.reply(404, b'Unknown reviewer or review pair.')
+            except (ValueError, OSError, RuntimeError):
+                self.reply(502, b'Could not verify the reviewer message.')
+            return
         if (len(parts) not in (4, 5, 6) or parts[0] != 'api' or parts[3] not in ('0', '1')
                 or not ((parts[1] in ('image', 'fronts') and len(parts) == 4) or
                         (parts[1] == 'asset' and len(parts) == 6 and parts[4] in ('left', 'right')

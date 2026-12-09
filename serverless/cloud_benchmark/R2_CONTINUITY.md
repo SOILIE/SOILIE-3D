@@ -268,4 +268,11 @@ Scroll through one card per pair, use the left and right arrows, or enter a pair
 
 The strip above the packet names the generator on each side in the current order. **Check directions** opens the original plan and an operator record for each numbered object. The source and sheet bearings use clockwise degrees from the top of the plan. The check compares arrow origins and directions in all three views. [Front conventions and evidence](../benchmark/FRONT_CONVENTIONS.md)
 
+Open **Reviewer prompts** and choose a reviewer to read their exact system
+prompt, review instructions, evidence instructions and required response format.
+Expand **Exact message for a room pair** to see the complete message with the
+evidence in that reviewer's assigned A/B order. All ten reviewers and all 480
+pairs are available. Returning to **Pair packets** restores the selected pair,
+filters and A/B order.
+
 The gallery verifies each displayed PNG against its sealed checksum and keeps a bounded image cache in memory. The server listens on the loopback interface and sends private packets on demand with browser caching disabled. **Close viewer** stops the server. Browsing leaves study progress untouched.

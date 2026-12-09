@@ -195,6 +195,69 @@ class Gallery:
             row = rows[assignments[order, profile]]
             return compose_chatgpt_message(protocol, reviewers[row['reviewerId']], delivery_prompt(protocol, row))
 
+    def reviewer_prompts(self):
+        """Expose frozen instructions to the local operator, without delivering a task.
+
+        Read the sealed protocol rather than importing today's rubric modules:
+        historical campaigns must display exactly what their reviewers received.
+        Case evidence stays in the existing per-pair message endpoint.
+        """
+        with self._lock:
+            if self._protocol is None:
+                self._protocol = self._load_protocol()
+            protocol, assignments, reviewers = self._protocol
+            counts = dict.fromkeys(reviewers, 0)
+            for row in assignments.values():
+                reviewer = reviewers.get(row['reviewerId'])
+                if reviewer is None or reviewer.get('profile') != row['profile']:
+                    raise ValueError('Gallery reviewer allocation differs')
+                counts[row['reviewerId']] += 1
+            result = []
+            for key, reviewer in sorted(reviewers.items()):
+                if not counts[key]:
+                    raise ValueError('Gallery reviewer has no allocated judgments')
+                for text, checksum in (('reviewPrompt', 'promptHash'), ('systemPrompt', 'systemPromptHash')):
+                    if (not isinstance(reviewer.get(text), str)
+                            or sha(reviewer[text].encode('utf-8')) != reviewer.get(checksum)):
+                        raise ValueError('Gallery reviewer prompt checksum differs')
+                version = reviewer.get('rubricVersion', protocol.get('rubricVersion'))
+                if not isinstance(version, str) or not version:
+                    raise ValueError('Gallery reviewer rubric version is missing')
+                result.append({field: reviewer[field] for field in (
+                    'reviewerId', 'profile', 'systemPrompt', 'systemPromptHash', 'reviewPrompt', 'promptHash')} |
+                    {'rubricVersion': version, 'assignmentCount': counts[key]})
+            return {
+                'protocolSha256': self.metadata['protocolSha256'],
+                'rubricVersion': protocol.get('rubricVersion'),
+                'evidenceInstruction': protocol.get('evidenceInstruction', ''),
+                'delivery': {
+                    'caseSpecific': True,
+                    'description': 'Each delivery contains the reviewer reviewPrompt followed by the frozen '
+                                   'case evidence when present. Select a pair, order and dimension to inspect '
+                                   'its exact delivered message.',
+                },
+                'outputSchema': json.dumps(protocol['outputSchema'], sort_keys=True, ensure_ascii=True),
+                'reviewers': result,
+            }
+
+    def reviewer_message(self, reviewer_id, pair_id):
+        """Resolve the reviewer's actual side order from sealed allocation."""
+        assignments, _ = self._room(pair_id, 0)
+        with self._lock:
+            if self._protocol is None:
+                self._protocol = self._load_protocol()
+            _, rows, reviewers = self._protocol
+            if reviewer_id not in reviewers:
+                raise KeyError('Unknown gallery reviewer')
+            matches = [(order, profile) for (order, profile), key in assignments.items()
+                       if rows[key]['reviewerId'] == reviewer_id]
+            if len(matches) != 1:
+                raise ValueError('Reviewer must have exactly one assignment for this pair')
+            order, profile = matches[0]
+            if reviewers[reviewer_id]['profile'] != profile:
+                raise ValueError('Gallery reviewer allocation differs')
+            return self.message(pair_id, order, profile)
+
     def fronts(self, pair_id, order):
         """Unblind one pair for the operator. Judge delivery never calls this method."""
         from serverless.cloud_benchmark.front_inspection import inspect_scene

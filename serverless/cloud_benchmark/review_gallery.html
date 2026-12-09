@@ -30,6 +30,16 @@
     #position { min-width: 44px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
     #swap[aria-pressed="true"] { color: var(--accent); background: #e1eee7; border-color: #6a9988; }
     .quiet { background: transparent; border-color: transparent; color: var(--muted); }
+    .tabs { display: flex; gap: 4px; margin: 0 0 10px; border-bottom: 1px solid var(--line); }
+    .tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; }
+    .tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 650; }
+    #prompts-view { max-width: 900px; margin: 0 auto; }
+    .prompt-card { background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: 16px clamp(12px, 3vw, 26px); margin-bottom: 12px; }
+    .prompt-card h2, .prompt-card summary { margin: 0; font-size: 16px; font-weight: 650; }
+    .prompt-card summary { cursor: pointer; }
+    .prompt-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; margin: 12px 0 0; }
+    .prompt-card .field { margin: 14px 0 6px; }
+    .prompt-card select { min-width: 0; }
     main { max-width: 1516px; margin: 0 auto; padding: 18px; }
     #notice { padding: 50px 20px; text-align: center; color: var(--muted); }
     #notice h2 { font-size: 20px; color: var(--ink); margin: 0 0 8px; }
@@ -114,8 +124,12 @@
 <body>
   <header class="toolbar" id="toolbar">
     <div class="toolbar-top">
-      <div><h1>Pair packets</h1><div class="summary" id="summary">Loading pair index…</div></div>
+      <div><h1>SOILIE review gallery</h1><div class="summary" id="summary">Loading pair index…</div><div class="summary" id="prompt-summary" hidden>Reviewer instructions</div></div>
       <button id="close-viewer" class="quiet" title="Stop the local review server">Close viewer</button>
+    </div>
+    <div class="tabs" id="gallery-tabs" role="tablist" aria-label="Gallery views">
+      <button id="pairs-tab" role="tab" aria-selected="true" aria-controls="pairs-view">Pair packets</button>
+      <button id="prompts-tab" role="tab" aria-selected="false" aria-controls="prompts-view" tabindex="-1">Reviewer prompts</button>
     </div>
     <div class="controls" id="controls">
       <label class="field"><span>Room</span><select id="room" aria-label="Filter by room"><option value="">All rooms</option><option value="bedroom">Bedroom</option><option value="living_room">Living room</option></select></label>
@@ -131,8 +145,29 @@
     </div>
   </header>
   <main id="main">
+    <section id="pairs-view" role="tabpanel" aria-labelledby="pairs-tab">
     <div id="notice" role="status"><p>Loading pair index…</p></div>
     <div id="rail" role="list" aria-label="Anonymous pair packets"></div>
+    </section>
+    <section id="prompts-view" role="tabpanel" aria-labelledby="prompts-tab" hidden>
+      <div id="prompt-notice" role="status">Loading reviewer prompts…</div>
+      <div id="prompt-content" hidden>
+        <div class="prompt-card">
+          <label for="prompt-reviewer"><strong>Reviewer</strong></label>
+          <select id="prompt-reviewer"></select>
+        </div>
+        <details id="prompt-delivery" class="prompt-card">
+          <summary>Exact message for a room pair</summary>
+          <label class="field"><span>Room pair</span><select id="prompt-pair" aria-label="Room pair for exact message"></select></label>
+          <pre id="prompt-message" tabindex="0"></pre>
+          <button id="prompt-message-retry" hidden>Retry message</button>
+        </details>
+        <section class="prompt-card"><h2>System prompt</h2><pre id="prompt-system"></pre></section>
+        <section class="prompt-card"><h2>Review instructions</h2><pre id="prompt-instructions"></pre></section>
+        <details class="prompt-card" id="prompt-evidence-details"><summary>Instructions for reading case evidence</summary><pre id="prompt-evidence"></pre></details>
+        <details class="prompt-card"><summary>Required response format</summary><pre id="prompt-schema"></pre></details>
+      </div>
+    </section>
   </main>
   <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
   <dialog id="image-dialog" aria-labelledby="image-title">
@@ -167,6 +202,7 @@
     let sideLabels, frontRequest;
     const initial = new URLSearchParams(location.hash.slice(1));
     const state = { pairs: [], filtered: [], current: 0, order: initial.get('order') === '1' ? 1 : 0, cards: new Map(), stride: 1, loaded: false, closed: false, textPair: null, textRequest: null };
+    let activeTab = 'pairs', promptData, loadingPrompts = false, deliveryRequest;
     let frame = 0;
     let layoutWidth = 0;
     const gap = 16;
@@ -196,6 +232,10 @@
       const hash = new URLSearchParams({ pair: pair.id, order: String(state.order) });
       if ($('room').value) hash.set('room', $('room').value);
       if ($('baseline').value) hash.set('baseline', $('baseline').value);
+      if (activeTab === 'prompts') {
+        hash.set('tab', 'prompts');
+        if ($('prompt-reviewer').value) hash.set('reviewer', $('prompt-reviewer').value);
+      }
       history.replaceState(null, '', `${location.pathname}${location.search}#${hash}`);
     }
 
@@ -289,6 +329,7 @@
 
     function renderWindow() {
       frame = 0;
+      if (activeTab !== 'pairs') return;
       if (!state.loaded || state.closed || !state.filtered.length) return;
       const railTop = $('rail').getBoundingClientRect().top + window.scrollY;
       const toolbarHeight = $('toolbar').getBoundingClientRect().height;
@@ -319,7 +360,7 @@
     function scheduleRender() { if (!frame) frame = requestAnimationFrame(renderWindow); }
 
     function layout(keepPosition = true) {
-      if (!state.loaded || state.closed) return;
+      if (!state.loaded || state.closed || activeTab !== 'pairs') return;
       const headerHeight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) + 26;
       const mainStyle = getComputedStyle($('main'));
       const availableWidth = $('main').clientWidth - parseFloat(mainStyle.paddingLeft) - parseFloat(mainStyle.paddingRight);
@@ -343,6 +384,7 @@
       if (!state.filtered.length) return;
       state.current = Math.max(0, Math.min(state.filtered.length - 1, index));
       updateReference(state.filtered[state.current]);
+      if (activeTab !== 'pairs') return;
       const railTop = $('rail').getBoundingClientRect().top + window.scrollY;
       window.scrollTo({ top: Math.max(0, railTop + state.current * state.stride - $('toolbar').getBoundingClientRect().height - 8), behavior: 'instant' });
       renderWindow();
@@ -543,6 +585,118 @@
       loadMessage();
     }
 
+    function setTab(tab) {
+      const prompts = tab === 'prompts';
+      activeTab = tab;
+      for (const name of ['pairs', 'prompts']) {
+        const selected = name === tab;
+        $(name + '-tab').setAttribute('aria-selected', String(selected));
+        $(name + '-tab').tabIndex = selected ? 0 : -1;
+        $(name + '-view').hidden = !selected;
+      }
+      $('controls').hidden = $('summary').hidden = prompts;
+      $('prompt-summary').hidden = !prompts;
+      updateReference(state.filtered[state.current]);
+      if (prompts) {
+        window.scrollTo(0, 0);
+        if (state.filtered[state.current]) $('prompt-pair').value = state.filtered[state.current].id;
+        loadPromptIndex();
+        if (promptData) loadReviewerMessage();
+      } else {
+        deliveryRequest?.abort();
+        layout(false);
+        goTo(state.current);
+      }
+    }
+
+    function populatePromptPairs() {
+      const select = $('prompt-pair');
+      select.replaceChildren();
+      for (const [i, pair] of state.pairs.entries()) {
+        const text = `Pair ${String(i + 1).padStart(3, '0')} · ${groupNames[pair.baseline] || pair.baseline} · ${roomNames[pair.roomType] || pair.roomType} · ${pair.id}`;
+        select.add(new Option(text, pair.id));
+      }
+      if (state.filtered[state.current]) select.value = state.filtered[state.current].id;
+    }
+
+    async function loadReviewerMessage() {
+      deliveryRequest?.abort();
+      const reviewer = $('prompt-reviewer').value, pair = $('prompt-pair').value;
+      if (!reviewer || !pair || activeTab !== 'prompts' || !$('prompt-delivery').open) return;
+      const request = new AbortController();
+      deliveryRequest = request;
+      const text = $('prompt-message');
+      text.textContent = 'Loading exact message…';
+      text.setAttribute('aria-busy', 'true');
+      $('prompt-message-retry').hidden = true;
+      try {
+        const url = `api/reviewer-message/${encodeURIComponent(reviewer)}/${encodeURIComponent(pair)}`;
+        const response = await fetch(url, { signal: request.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error();
+        const message = await response.text();
+        if (!request.signal.aborted) text.textContent = message;
+      } catch {
+        if (!request.signal.aborted) {
+          text.textContent = 'Could not load the exact message.';
+          $('prompt-message-retry').hidden = false;
+        }
+      } finally {
+        if (deliveryRequest === request) text.removeAttribute('aria-busy');
+      }
+    }
+
+    function showReviewer() {
+      const reviewer = promptData.reviewers.find(row => row.reviewerId === $('prompt-reviewer').value);
+      $('prompt-system').textContent = reviewer.systemPrompt;
+      $('prompt-instructions').textContent = reviewer.reviewPrompt;
+      updateReference(state.filtered[state.current]);
+      loadReviewerMessage();
+    }
+
+    async function loadPromptIndex() {
+      if (promptData || loadingPrompts || state.closed) return;
+      loadingPrompts = true;
+      const notice = $('prompt-notice');
+      notice.textContent = 'Loading reviewer prompts…';
+      try {
+        const response = await fetch('api/reviewer-prompts', { cache: 'no-store' });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (state.closed) return;
+        if (!data.reviewers?.length) throw new Error();
+        const select = $('prompt-reviewer');
+        select.replaceChildren();
+        const groups = new Map();
+        for (const row of data.reviewers) {
+          if (!groups.has(row.profile)) {
+            const group = node('optgroup');
+            group.label = [...$('profile').options].find(option => option.value === row.profile)?.text
+              || row.profile.replaceAll('_', ' ');
+            groups.set(row.profile, group);
+            select.append(group);
+          }
+          const id = row.reviewerId.replace(/^reviewer-/, 'Reviewer ');
+          groups.get(row.profile).append(new Option(id + ' · ' + groups.get(row.profile).label, row.reviewerId));
+        }
+        if (data.reviewers.some(row => row.reviewerId === initial.get('reviewer'))) select.value = initial.get('reviewer');
+        $('prompt-summary').textContent = `${data.reviewers.length} reviewers · ${groups.size} dimensions`;
+        $('prompt-evidence').textContent = data.evidenceInstruction || '';
+        $('prompt-evidence-details').hidden = !data.evidenceInstruction;
+        $('prompt-schema').textContent = data.outputSchema;
+        $('prompt-content').hidden = false;
+        notice.hidden = true;
+        promptData = data;
+        showReviewer();
+      } catch {
+        notice.replaceChildren(node('p', '', 'Could not load reviewer prompts.'));
+        const retry = node('button', '', 'Retry prompts');
+        retry.onclick = loadPromptIndex;
+        notice.append(retry);
+      } finally {
+        loadingPrompts = false;
+      }
+    }
+
     async function initialize() {
       $('notice').replaceChildren(node('p', '', 'Loading pair index…'));
       try {
@@ -563,6 +717,8 @@
         }
         state.loaded = true;
         applyFilters(initial.get('pair'));
+        populatePromptPairs();
+        if (activeTab === 'prompts') loadReviewerMessage();
         fetch('api/sides', { cache: 'no-store' }).then(r => {
           if (!r.ok) throw new Error();
           return r.json();
@@ -580,6 +736,16 @@
     }
 
     $('previous').onclick = () => goTo(state.current - 1);
+    for (const tab of ['pairs', 'prompts']) $(tab + '-tab').onclick = () => setTab(tab);
+    $('gallery-tabs').onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 'pairs' : event.key === 'End' ? 'prompts' : activeTab === 'pairs' ? 'prompts' : 'pairs';
+      setTab(next);
+      $(next + '-tab').focus();
+    };
+    $('prompt-reviewer').onchange = showReviewer;
+    $('prompt-pair').onchange = $('prompt-delivery').ontoggle = $('prompt-message-retry').onclick = loadReviewerMessage;
     $('next').onclick = () => goTo(state.current + 1);
     $('jump').addEventListener('change', () => {
       const value = Number($('jump').value);
@@ -618,6 +784,9 @@
         const response = await fetch('api/close', { method: 'POST', cache: 'no-store' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         state.closed = true;
+        deliveryRequest?.abort();
+        $('gallery-tabs').hidden = $('prompts-view').hidden = $('prompt-summary').hidden = true;
+        $('pairs-view').hidden = $('summary').hidden = false;
         clearCards();
         $('rail').style.height = '0px';
         $('controls').hidden = true;
@@ -629,7 +798,7 @@
       } catch (error) { $('close-viewer').disabled = false; announce(`Could not close the viewer: ${error.message}`); }
     };
     document.addEventListener('keydown', event => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.closed || document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || state.closed || activeTab !== 'pairs' || document.querySelector('dialog[open]')) return;
       if (event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); goTo(state.current + (event.key === 'ArrowRight' ? 1 : -1)); }
     });
@@ -637,6 +806,7 @@
     new ResizeObserver(() => layout()).observe($('rail'));
     new ResizeObserver(() => layout()).observe($('toolbar'));
     window.addEventListener('resize', () => layout());
+    if (initial.get('tab') === 'prompts') setTab('prompts');
     initialize();
   </script>
 </body>

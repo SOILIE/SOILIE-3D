@@ -54,6 +54,25 @@ class PacketGalleryHTTPTests(unittest.TestCase):
         self.thread.join(2)
         self.assertFalse(self.thread.is_alive())
 
+    def test_operator_reviewer_prompts_and_exact_message_are_private_read_only_routes(self):
+        self.data.reviewer_prompts.return_value = {'reviewers': [{'reviewerId': 'r1', 'reviewPrompt': 'Frozen\ntext'}]}
+        self.data.reviewer_message.return_value = 'Exact\nassembled message'
+        prefix = self.server.base
+        status, headers, body = self.request(prefix + 'api/reviewer-prompts')
+        self.assertEqual((status, json.loads(body)), (200, self.data.reviewer_prompts.return_value))
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(headers['Content-Type'], 'application/json; charset=utf-8')
+        status, _, body = self.request(prefix + 'api/reviewer-message/reviewer-01/set-a%3Aexample')
+        self.assertEqual((status, body), (200, b'Exact\nassembled message'))
+        self.data.reviewer_message.assert_called_once_with('reviewer-01', 'set-a:example')
+        self.assertEqual(self.request('/api/reviewer-prompts')[0], 404)
+        self.assertEqual(self.request(prefix + 'api/reviewer-prompts', headers={'Host': 'external.invalid'})[0], 404)
+        self.data.reviewer_prompts.side_effect = ValueError('unverified')
+        self.assertEqual(self.request(prefix + 'api/reviewer-prompts')[0], 502)
+        self.data.reviewer_message.side_effect = KeyError('missing')
+        self.assertEqual(self.request(prefix + 'api/reviewer-message/unknown/pair')[0], 404)
+        self.data.image.assert_not_called()
+
     def test_operator_labels_and_fronts_are_separate_from_images_and_judge_text(self):
         prefix = self.server.base
         self.data.side_labels.return_value = {'pair': ['layoutgpt', 'soilie']}
