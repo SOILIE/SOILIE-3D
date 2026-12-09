@@ -12,7 +12,8 @@ import json
 from pathlib import Path
 
 from serverless.benchmark.functional_evidence import reference_catalog, spatial_facts, task_evidence
-from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION
+from serverless.benchmark.review_annotations import (LEGACY_PRESENTATION_VERSION, ORDERED_REVIEW_VIEWS,
+    PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION)
 from serverless.benchmark.stimuli import diagram
 from serverless.cloud_benchmark.staged_pilot import (MODEL, EFFORT, SCHEMA, STRATA, SYSTEM,
     read, write_new, digest, load_frozen, delivery_prompt, validate_answer, validate_receipt)
@@ -20,6 +21,7 @@ from serverless.study import structured_rubric as v2
 from serverless.study import functional_rubric_v3 as rubric
 from serverless.study import functional_rubric_v4 as inventory_rubric
 from serverless.study import functional_rubric_v5 as heading_rubric
+from serverless.study import functional_rubric_v6 as current_rubric
 
 from serverless.cloud_benchmark.review_provider import (
     apply_review_config, select_review_config, validate_review_config, execution_artifact_audit,
@@ -58,17 +60,19 @@ def make_assignments(cases):
 
 
 def prepare(source, output, catalog=None, expected_counts=None, review_config=None, rubric_version=None):
-    # The expanded catalog has its own frozen instructions. New standard-catalog
-    # reviews show nightstand headings and use the instructions for those sheets.
+    # Catalog-specific historical instructions remain explicitly reproducible.
+    # New standard-catalog packages use uniform modeled fronts.
     if rubric_version is None:
-        rubric_version = heading_rubric.VERSION if catalog is None else inventory_rubric.VERSION
-    if rubric_version not in (rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION):
+        rubric_version = current_rubric.VERSION if catalog is None else inventory_rubric.VERSION
+    if rubric_version not in (rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION, current_rubric.VERSION):
         raise ValueError('Unknown full-review rubric')
     if (rubric_version == inventory_rubric.VERSION) != (catalog is not None):
         raise ValueError('The inventory review requires its audited expanded catalog')
-    with_headings = rubric_version == heading_rubric.VERSION
-    instructions = heading_rubric if with_headings else rubric
-    annotations = PRESENTATION_VERSION if with_headings else LEGACY_PRESENTATION_VERSION
+    opposite_obliques = rubric_version in (heading_rubric.VERSION, current_rubric.VERSION)
+    instructions = {heading_rubric.VERSION: heading_rubric,
+                    current_rubric.VERSION: current_rubric}.get(rubric_version, rubric)
+    annotations = {heading_rubric.VERSION: PREVIOUS_PRESENTATION_VERSION,
+                   current_rubric.VERSION: PRESENTATION_VERSION}.get(rubric_version, LEGACY_PRESENTATION_VERSION)
     if review_config is not None:
         validate_review_config(review_config)
     source, output = Path(source).resolve(), Path(output).resolve()
@@ -112,7 +116,7 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
                 with path.open('xb') as stream:
                     stream.write(raw)
                 images[url] = {'file': file, 'sha256': digest(raw)}
-                facts = spatial_facts(scene)
+                facts = spatial_facts(scene, annotation_version=annotations)
                 evidence_cache[url] = {p: task_evidence(scene, p, facts, catalog, annotation_version=annotations)
                                        for p in rubric.PROFILES}
             case[field] = url
@@ -156,7 +160,7 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
             'rule': 'A/A or A/tie -> A; B/B or B/tie -> B; tie/tie -> tie; A/B -> disagreement.',
             'reportSubtypes': ['win_win','win_tie'],
             'interpretation': 'Directional support, not calibrated confidence or accuracy. Preserve exact agreement and disagreements; neither ties nor reversals are discarded.'}}
-    if with_headings:
+    if opposite_obliques:
         manifest['annotationVersion'] = annotations
         manifest['views'] = [{'id': key, 'label': label} for key, label in ORDERED_REVIEW_VIEWS]
         manifest['obliqueCamera'] = {'elevationDegrees': 30, 'azimuthSeparationDegrees': 180,
@@ -245,7 +249,7 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--catalog', type=Path, help='Explicit audited expanded catalog for a new inventory review')
-    parser.add_argument('--rubric-version', choices=(rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION),
+    parser.add_argument('--rubric-version', choices=(rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION, current_rubric.VERSION),
                         help='Select a frozen instruction set when reproducing a study')
     parser.add_argument("--provider", choices=("chatgpt", "codex-subagent"), help="Explicit provider for a new campaign only")
     parser.add_argument("--model", help="Requested family: GPT-6 Astra or GPT-6.2 Astra (backend alias is not inferred)")

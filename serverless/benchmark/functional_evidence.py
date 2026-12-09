@@ -80,11 +80,11 @@ def chair_candidate(scene, objects, index):
     return {'status': 'not_established', 'meaning': 'No candidate in this bounded straight-translation search. This does not prove a chair is immovable; turning and other paths were not tested.'}
 
 
-def spatial_facts(scene):
+def spatial_facts(scene, *, annotation_version=None):
     objects = ordered_objects(scene)
     pairs, fronts, chairs = [], [], []
     for i, (a, A) in enumerate(objects):
-        f = functional_front(scene, a)
+        f = functional_front(scene, a, annotation_version=annotation_version)
         if f is not None:
             front, side, p, q = basis(A, f)
             neighbors = []
@@ -116,5 +116,5 @@ def task_evidence(scene, profile, facts=None, catalog=None, *, annotation_versio
     if profile == 'proportions':
         evidence['catalogPairExamples'] = volume_examples(evidence['objects'], catalog)
     else:
-        evidence = {'objects': evidence['objects'], 'spatialFacts': facts or spatial_facts(scene)}
+        evidence = {'objects': evidence['objects'], 'spatialFacts': facts or spatial_facts(scene, annotation_version=annotation_version)}
     return evidence

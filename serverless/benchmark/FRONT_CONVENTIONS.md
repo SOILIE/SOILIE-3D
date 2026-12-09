@@ -1,8 +1,7 @@
 # Functional-front annotations for the visual review
 
 These annotations describe final placements from the canonical scene geometry.
-The current review sheets use the `functional-fronts-nightstand-headings-neutral-labels-v4`
-presentation policy. The packet manifest records the policy and the image hashes.
+The packet manifest records the presentation policy and the image hashes.
 
 | Source | Canonical horizontal front | Conversion to benchmark XY |
 | --- | --- | --- |
@@ -31,11 +30,10 @@ presentation policy. The packet manifest records the policy and the image hashes
 
 ## Review policy
 
-The same solid green arrow marks direction in all three views. It runs from head
-to foot for beds, away from the backrest for seating, toward the working edge for
-desks, toward the accessible face for storage and shelves, and along the saved
-placement heading for nightstands. Reviewers can compare a nightstand's heading
-with its bed's heading. Drawer access requires separate evidence.
+The green arrow starts at the object's center and points toward its modeled
+front. On a bed, it points toward the foot. On a chair or sofa, it points in
+the direction a seated person faces. On a desk, it points toward the working
+edge. This convention applies in all three views.
 Tables, lamps, rugs and small accessories without an established functional
 front receive no arrow and are excluded from facing judgments. An unknown
 direction for a marked category aborts packet preparation.
@@ -68,13 +66,7 @@ In **Check directions**, locate the number in the plan, then read the correspond
 
 Operator source records and generator labels are separate from the frozen reviewer image and rubric.
 
-### Nightstands and side tables
-
-Each object labelled **nightstand** has the same direction arrow as its bed, including when the nightstand mesh is rotationally symmetric. The operator gallery reports the source heading and its projection into each view.
-
-- All 80 SOILIE nightstands in the selected scenes use `night_stand_0004.obj`. Its saved heading agrees with the ordered box corners in every case. The retained mesh has a round top and four legs, with no visible drawer, door or handle distinguishing an access side. **Inspect native asset** opens that mesh.
-- All 196 LayoutGPT nightstands have an original category and yaw bound to the selected object. The predictions contain boxes without individual mesh identifiers. The gallery shows the signed model yaw and its bearing in the plan. [LayoutGPT mesh retrieval and rotation](https://github.com/UCSB-AI/LayoutGPT/blob/fc31954962553e5b65bf267a904a6930d50b1f5e/ATISS/scene_synthesis/utils.py)
-- The selected Infinigen scenes contain no object labelled nightstand. Their 240 side tables come from two factories that generate a tabletop on legs. The gallery preserves the side-table label and shows its root heading. Neither factory provides a drawer-opening direction.
+### Checking the bed alignment rule
 
 When a SOILIE room contains a bed and a nightstand, the renderer orients each nightstand to match the nearest bed. It measures distance between bounding-box centers in the floor plan before collision handling. The model input ID breaks an exact distance tie. Every nightstand in the 107 cohort rooms containing both objects retained its selected bed's heading after settlement.
 

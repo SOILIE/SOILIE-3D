@@ -12,7 +12,7 @@ from pathlib import Path
 
 from serverless.cloud_benchmark.front_infinigen_native import item_digest
 
-from serverless.benchmark.review_annotations import FRONT_MEANINGS, presentation_label
+from serverless.benchmark.review_annotations import DECLARED_FRONT_MEANINGS, presentation_label
 
 
 _SOURCE = 'Infinigen fb7991e06580639202a4687937082cb63e931eb0'
@@ -69,14 +69,12 @@ def source_evidence(scene, item):
         result['basis'] = 'Not an Infinigen scene'
         return result
     label = presentation_label(item.get('label', ''))
-    operator_only = label in ('side table', 'nightstand')
-    if label not in FRONT_MEANINGS and not operator_only:
+    operator_only = label == 'side table'
+    if label not in DECLARED_FRONT_MEANINGS and not operator_only:
         result['basis'] = 'No functional front asserted for this category'
         return result
     if operator_only:
-        # Preserve the coordinate heading separately from functional access.
-        # A reviewer may score a nightstand placement arrow without claiming
-        # that this axis identifies a drawer or a unique accessible face.
+        # Preserve the source rotation for inspection of unmarked side tables.
         result['rendererAxis'] = {'vector': None, 'basis': result['basis']}
         result['basis'] = 'No functional front asserted for this category'
         result['semanticFrontVerified'] = False

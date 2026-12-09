@@ -9,7 +9,7 @@ from serverless.benchmark.functional_evidence import task_evidence
 from serverless.benchmark.geometry import box_corners
 from serverless.benchmark.import_layoutgpt import normalize
 from serverless.benchmark.stimuli import diagram
-from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION
+from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION, PRESENTATION_VERSION
 from serverless.cloud_benchmark.front_inspection import inspect_scene
 
 
@@ -75,6 +75,12 @@ class FrontInspectionTests(unittest.TestCase):
         self.assertAlmostEqual(x, math.sin(math.radians(-91)))
         self.assertAlmostEqual(y, math.cos(math.radians(-91)))
         self.assertNotIn('rendererAxis', table)
+        current = diagram(scene, numbered=True, clear_fronts=True, annotation_version=PRESENTATION_VERSION)
+        stand, table = inspect_scene(scene, current)['objects']
+        self.assertEqual(stand['status'], 'pose agrees')
+        self.assertNotIn('directionKind', stand)
+        self.assertEqual(set(stand['checks']), {'plan', 'oblique1', 'oblique2'})
+        self.assertEqual(table['status'], 'unmarked')
         evidence = task_evidence(scene, 'orientation')
         self.assertIsNone(evidence['objects'][0]['front'])
         self.assertEqual(evidence['spatialFacts']['fronts'], [])

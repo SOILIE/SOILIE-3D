@@ -70,8 +70,8 @@ class InfinigenFrontTests(unittest.TestCase):
         item = self.item()
         item.update(label='night_stand', sourceTags=['FromGenerator(UnknownFactory)'])
         evidence = source_evidence({'model': 'infinigen'}, item)
-        self.assertIsNone(evidence['vector'])
-        self.assertEqual(evidence['rendererAxis']['vector'], [1, 0])
+        self.assertEqual(evidence['vector'], [1, 0])
+        self.assertNotIn('rendererAxis', evidence)
         self.assertNotIn('factorySourcePath', evidence)
         self.assertFalse(evidence['nativeLandmarksVerified'])
 

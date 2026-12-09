@@ -252,9 +252,10 @@ and group parts into one semantic object before matching counts.
 
 The review sheets use recorded source headings. SOILIE uses the corrected
 asset's local +X axis in its final pose. LayoutGPT uses its released yaw and
-the 3D-FRONT local +Z axis. The same solid green arrow marks each directional
-object, including every nightstand, in all three views. Preparation checks
-the source convention and direction before drawing an arrow.
+the 3D-FRONT local +Z axis. In all three views, the green arrow points from the
+center of each marked object toward its modeled front. On a bed it points
+toward the foot. Preparation checks the source convention and direction before
+drawing an arrow.
 [Source conventions](FRONT_CONVENTIONS.md)
 
 Connected space erodes the room by 0.3 m and expands obstructions by 0.3 m for

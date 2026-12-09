@@ -530,7 +530,7 @@
         if (controller.signal.aborted) return;
         const columns = node('div', 'front-columns');
         columns.append(frontColumn('left', data.left, pair), frontColumn('right', data.right, pair));
-        $('front-results').replaceChildren(node('p', '', 'Bearings are measured clockwise from the top of each view. Source and sheet directions are compared in all three cameras. A saved placement heading records generator rotation without establishing a drawer or access face.'), columns);
+        $('front-results').replaceChildren(node('p', '', 'Bearings are measured clockwise from the top of each view. Source and sheet directions are compared in all three cameras. Read each green arrow from the center of the object toward the arrowhead.'), columns);
       } catch {
         if (!controller.signal.aborted) $('front-results').textContent = 'Could not verify the source for this pair. Close and reopen to retry.';
       }

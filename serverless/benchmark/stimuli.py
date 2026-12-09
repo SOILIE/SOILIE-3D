@@ -15,6 +15,7 @@ from scipy.spatial import ConvexHull, QhullError
 
 from serverless.benchmark.geometry import Box, furniture, room_regions
 from serverless.benchmark.review_annotations import (annotation_direction, includes_placement_headings,
+                                                     uses_opposing_obliques, FRONT_LEGEND,
                                                      presentation_label, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION)
 
 SEED = 20260913
@@ -104,7 +105,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         volume_labels.append(f"{label} {box.volume / smallest_volume:.1f}×")
     regions = room_regions(scene["room"])
     floor = scene["room"]["floorZ"]
-    current_presentation = includes_placement_headings(annotation_version)
+    current_presentation = uses_opposing_obliques(annotation_version)
     camera_description = ('Plan and two opposite oblique views' if current_presentation
                           else 'Plan, oblique, and three-dimensional bird’s-eye views')
     description = (camera_description + " of an indoor arrangement "
@@ -114,11 +115,11 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         description = (camera_description + " with 0 furniture objects; "
                        + ("architectural object geometry is shown" if boxes else "only the room boundary is present"))
     render_fronts = show_fronts and not architecture_only
-    render_headings = (current_presentation and render_fronts
+    render_headings = (includes_placement_headings(annotation_version) and render_fronts
                        and any(presentation_label(item['label']) == 'nightstand' for item, _ in boxes))
-    # New headings are screen-sized overlays in both numbered and text-labelled
+    # Review arrows are screen-sized overlays in numbered and text-labelled
     # diagrams. Reserving them first prevents a later box or key from hiding one.
-    # Only the explicit current policy changes cameras and overlay presentation.
+    # Explicit review policies select cameras and overlay presentation.
     # Unversioned archive/publication calls retain the historical SVG renderer.
     clear_fronts = clear_fronts or (current_presentation and render_fronts)
     directions = {item['id']: annotation_direction(scene, item, annotation_version=annotation_version)
@@ -317,8 +318,12 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
     elif show_volumes:
         lines.append('<text x="24" y="1004">No object volumes: this scene contains only a room boundary.</text>')
     if render_fronts or (current_presentation and show_fronts):
-        legend = ('Arrows show object directions.'
-                  if current_presentation else 'Cyan arrows mark functional fronts; unmarked objects have no asserted front.')
+        if annotation_version == PRESENTATION_VERSION:
+            legend = FRONT_LEGEND
+        elif current_presentation:
+            legend = 'Arrows show object directions.'
+        else:
+            legend = 'Cyan arrows mark functional fronts; unmarked objects have no asserted front.'
         lines.append(f'<text x="24" y="1076">{legend}</text>')
     lines.append('</svg>')
     return "\n".join(lines)
@@ -495,7 +500,7 @@ def freeze(rows, output, protocol_path, seed=SEED, limit=12, previous_protocols=
                             "cohortScenes":dict(Counter(row["scene"]["model"] for row in rows)),
                             "cohortSceneIdsSha256":digest(sorted(row["scene"]["id"] for row in rows)),
                             "scope":"Completed scenes available in this frozen snapshot, not subsequent benchmark completions",
-                            "visualEvidence":"Method-blind final oriented boxes shown as plan, oblique, and high-angle bird’s-eye views. Cyan arrows mark established functional fronts; unmarked objects have no asserted front. Each room is independently fitted to the same canvas; absolute cross-panel scale is not implied.",
+                            "visualEvidence":"Method-blind final oriented boxes shown in Plan View and two opposite oblique views at the same elevation and shared zoom. Green arrowheads point from object centers toward their fronts; on beds, they point toward the foot. Each room is independently fitted to the same canvas; absolute cross-panel scale is not implied.",
                             "numericEvidence":"Only per-room measurements available for both rooms in a pair are shown. Unavailable values are omitted rather than displayed as zero or used as evidence for either side."},
                 "stimulusEvidence":evidence}
     if reviewer_plan:

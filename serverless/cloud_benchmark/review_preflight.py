@@ -7,7 +7,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from serverless.benchmark.stimuli import digest
-from serverless.benchmark.review_annotations import functional_front
+from serverless.benchmark.review_annotations import annotation_direction, LEGACY_PRESENTATION_VERSION
 from serverless.cloud_benchmark.checkpoint import write_json
 from serverless.cloud_benchmark.reviews import PLAN
 from serverless.study.store import SQLiteStudyStore
@@ -23,6 +23,8 @@ def preflight(root, recorded):
     image_references = marked_objects = 0
     for name, filename in (('set-a', 'ai-pilot-responses.json'), ('set-b', 'ai-pilot-infinigen-responses.json')):
         protocol = json.loads((root / name / 'protocol.json').read_bytes())
+        # Earlier prepared protocols stored the drawing policy inside frontPolicy.
+        annotations = protocol.get('annotationVersion', protocol.get('frontPolicy', {}).get('version', LEGACY_PRESENTATION_VERSION))
         old = json.loads((recorded / filename).read_bytes())
         originals = {row['caseId']: row for row in old['stimuli']}
         cases = {row['id']: row for row in protocol['cases']}
@@ -34,7 +36,7 @@ def preflight(root, recorded):
                 scene = scenes[evidence[side + 'Scene']]
                 assert digest(scene) == evidence[side + 'Digest'], 'Source scene changed'
                 assert not scene.get('fixture'), 'Synthetic data in review'
-                expected_arrows = sum(functional_front(scene, item) is not None for item in scene['objects']
+                expected_arrows = sum(annotation_direction(scene, item, annotation_version=annotations) is not None for item in scene['objects']
                                       if item.get('kind', 'furniture') == 'furniture') * 3
                 marked_objects += expected_arrows // 3
                 old_path = recorded / 'stimuli' / Path(originals[evidence['caseId']][side + 'Image']).name

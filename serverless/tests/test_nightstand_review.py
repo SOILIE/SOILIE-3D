@@ -9,7 +9,7 @@ from serverless.benchmark.functional_evidence import task_evidence
 from serverless.benchmark.geometry import box_corners
 from serverless.benchmark.import_layoutgpt import normalize
 from serverless.benchmark.numbered_evidence import inventory
-from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION, PRESENTATION_VERSION
+from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION
 from serverless.benchmark.stimuli import diagram
 from serverless.cloud_benchmark.front_inspection import inspect_scene
 from serverless.study import functional_rubric_v3 as v3, functional_rubric_v5 as v5
@@ -66,13 +66,13 @@ class NightstandReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'camera policy'):
                 v5.prompt('orientation')
 
-    def test_new_evidence_marks_placement_but_retains_no_access_front(self):
+    def test_historical_v5_evidence_preserves_placement_without_access_front(self):
         for scene in scenes():
             with self.subTest(model=scene['model']):
                 original = deepcopy(scene)
                 legacy = inventory(scene)
                 self.assertEqual(legacy, inventory(scene, annotation_version=LEGACY_PRESENTATION_VERSION))
-                current = task_evidence(scene, 'orientation', annotation_version=PRESENTATION_VERSION)
+                current = task_evidence(scene, 'orientation', annotation_version=PREVIOUS_PRESENTATION_VERSION)
                 stand = current['objects'][0]
                 self.assertEqual(stand['category'], 'nightstand')
                 self.assertIsNone(stand['front'])
@@ -88,7 +88,7 @@ class NightstandReviewTests(unittest.TestCase):
     def test_source_heading_checked_in_all_three_cameras_for_every_generator(self):
         for scene in scenes():
             with self.subTest(model=scene['model']):
-                sheet = diagram(scene, numbered=True, clear_fronts=True, annotation_version=PRESENTATION_VERSION)
+                sheet = diagram(scene, numbered=True, clear_fronts=True, annotation_version=PREVIOUS_PRESENTATION_VERSION)
                 root = ET.fromstring(sheet)
                 arrows = [node for node in root.iter() if node.get('data-front-object') == '1']
                 self.assertEqual(len(arrows), 3)
@@ -139,7 +139,7 @@ class NightstandReviewTests(unittest.TestCase):
         # A tall object at one corner gives the two azimuths different fitted
         # extents. Matching source origins now requires the shared limiting zoom.
         scene['objects'][1]['corners'] = box_corners([.4, .4, 4], [.5, .5, 8])
-        sheet = diagram(scene, numbered=True, clear_fronts=True, annotation_version=PRESENTATION_VERSION)
+        sheet = diagram(scene, numbered=True, clear_fronts=True, annotation_version=PREVIOUS_PRESENTATION_VERSION)
         stand = inspect_scene(scene, sheet)['objects'][0]
         self.assertEqual(stand['status'], 'pose agrees')
         first, second = stand['checks']['oblique1'], stand['checks']['oblique2']

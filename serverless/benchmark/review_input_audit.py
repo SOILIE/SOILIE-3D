@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from serverless.benchmark.stimuli import digest, stimulus_images, SEMANTIC_FAMILIES
-from serverless.benchmark.review_annotations import ALIASES, FRONT_MEANINGS, PRESENTATION_VERSION, functional_front
+from serverless.benchmark.review_annotations import ALIASES, front_meanings, PRESENTATION_VERSION, functional_front
 from serverless.cloud_benchmark.checkpoint import write_json
 from serverless.cloud_benchmark.reviews import PLAN
 
@@ -80,7 +80,7 @@ def prepare(benchmarks, scene_paths, output):
             raise ValueError('Synthetic geometry cannot enter a review packet')
         for item in scene['objects']:
             if item.get('kind', 'furniture') == 'furniture':
-                front = functional_front(scene, item)
+                front = functional_front(scene, item, annotation_version=PRESENTATION_VERSION)
                 front_counts[(scene['model'], 'marked' if front else 'unmarked')] += 1
     write_json(output / 'source-scenes.json', {'scenes': list(scenes.values())})
     write_json(output / 'annotation-audit.json', {
@@ -88,7 +88,7 @@ def prepare(benchmarks, scene_paths, output):
         'counts': [{'model': model, 'status': status, 'objects': count}
                    for (model, status), count in sorted(front_counts.items())],
         'geometryChanged': False, 'sourcesVerifiedAgainstRecordedDigests': True,
-        'frontMeanings': FRONT_MEANINGS, 'displayAliases': ALIASES})
+        'frontMeanings': front_meanings(PRESENTATION_VERSION), 'displayAliases': ALIASES})
     images = {key: stimulus_images(scene, stimuli) for key, scene in sorted(scenes.items())}
     protocols = []
     for report, name in zip(reports, ('set-a', 'set-b')):
@@ -107,6 +107,7 @@ def prepare(benchmarks, scene_paths, output):
         protocol = {'schemaVersion': 2, 'evidenceMode': 'visual_only', 'decisionScope': 'focus_only',
             'pilotCollectionEnabled': False, 'humanEnrollmentEnabled': False,
             'presentationPolicy': PRESENTATION_VERSION + '; instructions in prompt only; volume data only for proportions',
+            'annotationVersion': PRESENTATION_VERSION,
             'reviewerPlan': PLAN, 'reviewerConfiguration': report['reviewerConfiguration'],
             'cases': cases, 'stimulusEvidence': evidence,
             'sampling': {'selection': 'Exactly the recorded scene pairs, without reselection or consulting votes.',
@@ -116,7 +117,7 @@ def prepare(benchmarks, scene_paths, output):
             'sourceReportSha256': findings['reports'][len(protocols)]['responsesSha256'],
             'labelPolicy': {'mapping': ALIASES, 'unmapped': 'Lowercase, underscores/hyphens replaced with spaces.',
                             'duplicates': 'Numbered by position, not asset ID.', 'colours': 'Shared category, never source name.'},
-            'frontPolicy': {'version': PRESENTATION_VERSION, 'meanings': FRONT_MEANINGS,
+            'frontPolicy': {'version': PRESENTATION_VERSION, 'meanings': front_meanings(PRESENTATION_VERSION),
                             'unmarked': 'No asserted functional front; do not score facing.',
                             'method': 'Source-axis conversion only. No object rotation, geometric inference, or preferred-layout correction.'}}
         protocol['studyVersion'] = 'neutral-inputs-' + digest(protocol)[:20]

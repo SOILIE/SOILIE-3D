@@ -11,9 +11,11 @@ from shapely.geometry import LineString, Point
 from serverless.benchmark.geometry import box_corners
 from serverless.benchmark.functional_evidence import spatial_facts, task_evidence, reference_catalog
 from serverless.benchmark.stimuli import diagram
+from serverless.benchmark.review_annotations import (PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION)
 from serverless.cloud_benchmark.full_review import bucket, make_assignments, prepare, results
 from serverless.cloud_benchmark.staged_pilot import SCHEMA, STRATA, digest, write_new, record, delivery_prompt, load_frozen
 from serverless.study import functional_rubric_v3 as v3
+from serverless.study import functional_rubric_v5 as v5, functional_rubric_v6 as v6
 from serverless.study import structured_rubric as v2
 from serverless.tests.test_staged_pilot import cases
 from serverless.tests.test_structured_pilot import scene
@@ -35,14 +37,14 @@ class FullReviewTests(unittest.TestCase):
                 pairs = [{'caseId':c['id'], 'soilieScene':room['id'], 'baselineScene':room['id'],
                           'soilieDigest':digest(room), 'baselineDigest':digest(room)} for c in cases]
                 write_new(source/name/'protocol.json', {'cases':cases, 'stimulusEvidence':pairs})
-            for label, version in (('current', None), ('historical', v3.VERSION)):
+            for label, version in (('current', None), ('previous', v5.VERSION), ('historical', v3.VERSION)):
                 target = Path(temp)/label
                 prepare(source, target, expected_counts=dict.fromkeys(STRATA, 1), rubric_version=version)
                 manifest = load_frozen(target)
                 resource, = manifest['sourceImages'].values()
                 svg = ET.parse(target/resource['file'])
                 layers = [n.get('data-front-layer') for n in svg.iter() if n.get('data-front-layer')]
-                if version is None:
+                if version != v3.VERSION:
                     self.assertEqual(['plan', 'oblique1', 'oblique2'], layers)
                     self.assertEqual(layers, [v['id'] for v in manifest['views']])
                     self.assertEqual(['Plan View', 'Oblique View 1', 'Oblique View 2'],
@@ -52,14 +54,30 @@ class FullReviewTests(unittest.TestCase):
                     self.assertNotIn('views', manifest)
                 arrows = [n for n in svg.iter() if n.get('class') == 'front'
                           and n.get('data-direction-kind') == 'placement-heading']
-                self.assertEqual(3 if version is None else 0, len(arrows))
-                self.assertEqual('functional-use-v5' if version is None else version, manifest['rubricVersion'])
+                self.assertEqual(3 if version == v5.VERSION else 0, len(arrows))
+                self.assertEqual(v6.VERSION if version is None else version, manifest['rubricVersion'])
                 reviewer = manifest['reviewers'][0]
-                self.assertEqual(version is None, 'placement heading' in reviewer['reviewPrompt'].lower())
+                self.assertEqual(version == v5.VERSION, 'placement heading' in reviewer['reviewPrompt'].lower())
+                instructions = v6 if version is None else v5 if version == v5.VERSION else v3
+                for frozen in manifest['reviewers']:
+                    self.assertEqual(instructions.prompt(frozen['profile']), frozen['reviewPrompt'])
                 obj = next(o for o in manifest['assignments'][0]['evidence']['left']['objects']
                            if o['category'] == 'nightstand')
-                self.assertEqual('placement_heading' if version is None else None, obj.get('directionKind'))
-                self.assertIsNone(obj['front'])
+                # Construction must feed the versioned fronts into the facts,
+                # not just change the image and inventory wording.
+                access = next(row for row in manifest['assignments'] if row['profile'] == 'access')
+                front_ids = [fact['object'] for fact in access['evidence']['left']['spatialFacts']['fronts']]
+                self.assertEqual(version is None, obj['id'] in front_ids)
+                if version is None:
+                    self.assertEqual(PRESENTATION_VERSION, manifest['annotationVersion'])
+                    self.assertEqual('functional_front', obj['directionKind'])
+                    self.assertIsNotNone(obj['front'])
+                    self.assertIn('modeled front', reviewer['reviewPrompt'])
+                else:
+                    self.assertEqual('placement_heading' if version == v5.VERSION else None, obj.get('directionKind'))
+                    self.assertIsNone(obj['front'])
+                    if version == v5.VERSION:
+                        self.assertEqual(PREVIOUS_PRESENTATION_VERSION, manifest['annotationVersion'])
 
     def test_all_nine_vote_combinations(self):
         expected = {('model_a','model_a'):('model_a','win_win'), ('model_b','model_b'):('model_b','win_win'),

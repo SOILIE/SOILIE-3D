@@ -7,9 +7,11 @@ import math
 
 
 LEGACY_PRESENTATION_VERSION = 'functional-fronts-neutral-labels-v3'
-PRESENTATION_VERSION = 'functional-fronts-nightstand-headings-neutral-labels-v4'
+PREVIOUS_PRESENTATION_VERSION = 'functional-fronts-nightstand-headings-neutral-labels-v4'
+PRESENTATION_VERSION = 'functional-fronts-uniform-neutral-labels-v5'
 ORDERED_REVIEW_VIEWS = (('plan', 'Plan View'), ('oblique1', 'Oblique View 1'), ('oblique2', 'Oblique View 2'))
 NIGHTSTAND_HEADING_MEANING = 'saved placement heading; not a drawer/access direction'
+FRONT_LEGEND = 'The green arrow points from the center of the object toward its front. On a bed, it points toward the foot.'
 LAYOUTGPT_FRONT = '3D-FRONT local +Z mapped to benchmark XY'
 LEGACY_LAYOUTGPT_FRONT = 'released local +X orientation heading'
 
@@ -42,6 +44,9 @@ FRONT_MEANINGS = {
     'shelf': 'toward the accessible face', 'tv stand': 'toward the accessible face',
     'laptop': 'toward the keyboard/user edge', 'tv': 'out from the screen',
 }
+# The old dictionary remains available to reproduce historical evidence exactly.
+# The current policy treats a declared nightstand front like other storage fronts.
+DECLARED_FRONT_MEANINGS = {**FRONT_MEANINGS, 'nightstand': 'toward the accessible face'}
 
 
 def presentation_label(label):
@@ -65,16 +70,20 @@ def layoutgpt_front(orientation_degrees):
     return unit_xy([math.sin(theta), math.cos(theta)])
 
 
-def functional_front(scene, item):
+def functional_front(scene, item, *, annotation_version=PRESENTATION_VERSION):
     """Read a verified semantic front, or None where this task asserts none.
 
     Frozen legacy outputs remain immutable. Their +X heading can be converted
     exactly to +Z-in-XZ without moving a vertex or changing a source transform.
     Unknown conventions fail closed instead of silently assuming an axis.
     """
-    if presentation_label(item['label']) not in FRONT_MEANINGS:
+    meanings = front_meanings(annotation_version)
+    if presentation_label(item['label']) not in meanings:
         return None
-    return _source_direction(scene, item)
+    direction = _source_direction(scene, item)
+    if presentation_label(item['label']) == 'nightstand':
+        _validate_root_direction(scene, item, direction)
+    return direction
 
 
 def _source_direction(scene, item):
@@ -98,36 +107,43 @@ def _source_direction(scene, item):
     raise ValueError(f"Unverified front convention for {scene.get('id')}/{item.get('id')}: {convention}")
 
 
-def includes_placement_headings(annotation_version):
-    """Select the explicit opposing-oblique/heading policy, or frozen cameras.
-
-    The presentation ID covers cameras as well as arrow semantics. Unversioned
-    archive calls and the explicit legacy ID retain plan/oblique/bird's-eye;
-    current reviewer calls opt into plan/oblique1/oblique2 and saved headings.
-    """
-    if annotation_version == PRESENTATION_VERSION:
+def uses_opposing_obliques(annotation_version):
+    """Select explicit review cameras while keeping unversioned archives frozen."""
+    if annotation_version in (PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION):
         return True
     if annotation_version in (None, LEGACY_PRESENTATION_VERSION):
         return False
     raise ValueError(f'Unknown annotation version: {annotation_version}')
 
 
+def includes_placement_headings(annotation_version):
+    """Only historical v4 assigned a separate meaning to nightstand arrows."""
+    uses_opposing_obliques(annotation_version)  # Validate unknown policies.
+    return annotation_version == PREVIOUS_PRESENTATION_VERSION
+
+
+def front_meanings(annotation_version=PRESENTATION_VERSION):
+    uses_opposing_obliques(annotation_version)
+    return DECLARED_FRONT_MEANINGS if annotation_version == PRESENTATION_VERSION else FRONT_MEANINGS
+
+
 def annotation_meaning(item, *, annotation_version=PRESENTATION_VERSION):
     if includes_placement_headings(annotation_version) and presentation_label(item['label']) == 'nightstand':
         return NIGHTSTAND_HEADING_MEANING
-    return FRONT_MEANINGS.get(presentation_label(item['label']))
+    return front_meanings(annotation_version).get(presentation_label(item['label']))
 
 
 def annotation_direction(scene, item, *, annotation_version=PRESENTATION_VERSION):
-    """Return a functional front or an explicitly labelled nightstand heading.
-
-    Symmetry does not erase a saved placement rotation. It also cannot establish
-    a drawer opening. Side tables therefore remain unmarked, and nightstand
-    headings are never returned by functional_front for access calculations.
-    """
+    """Adapt the declared front under the requested, immutable review policy."""
     if not includes_placement_headings(annotation_version) or presentation_label(item['label']) != 'nightstand':
-        return functional_front(scene, item)
+        return functional_front(scene, item, annotation_version=annotation_version)
     direction = _source_direction(scene, item)
+    _validate_root_direction(scene, item, direction)
+    return direction
+
+
+def _validate_root_direction(scene, item, direction):
+    """Keep source-pose integrity checks independent of reviewer vocabulary."""
     if scene['model'] in ('infinigen', 'infinigen_controlled'):
         # A real Infinigen nightstand must retain the emitted assembly-root pose;
         # the factory name or the shape of its enclosing box cannot supply it.
@@ -140,4 +156,3 @@ def annotation_direction(scene, item, *, annotation_version=PRESENTATION_VERSION
             valid_matrix = False
         if not valid_matrix or math.dist(root_axis, direction) > 1e-6:
             raise ValueError(f"Missing or inconsistent Infinigen nightstand root heading for {item.get('id')}")
-    return direction

@@ -130,7 +130,7 @@ The private `source-exposure.json` under
 records both flags for each pair before judging.
 
 The active preparation receipt is under
-`reviews/6eacb6f4b7afbade97c7cfda554794096a275fd227d2323b01b9478409f7206f/supplements/opposite-obliques-refresh-v3/final-review-preparation.json`
+`reviews/a16b5d0deef51d7f966f1fc6955856f52d725c87ca88049cb3bd56d6901ec0bc/supplements/uniform-modeled-fronts-v1/final-review-preparation.json`
 in private R2. It records the sealed manifest, room and presentation audits, monitor
 index, and synthetic image-delivery check. The workstation launchers read the
 pinned receipt in `.codex/active-review-controls.json`. Use the receipt when
@@ -266,6 +266,6 @@ Scroll through one card per pair, use the left and right arrows, or enter a pair
 
 **Swap A / B** opens the other frozen presentation. Each side shows **Plan View**, **Oblique View 1** and **Oblique View 2**. The two oblique views look at the room from opposite sides at the same elevation and scale. **Judge text** shows the exact instructions and case evidence for the selected dimension and side order. **Copy reference** gives you the stable pair ID, room type, comparison group and side order to use when reporting an issue. The gallery controls and filter labels are visible only to the person browsing.
 
-The strip above the packet names the generator on each side in the current order. **Check directions** opens the original plan and an operator record for each numbered object. The source and sheet bearings use clockwise degrees from the top of the plan. The check compares arrow origins and directions in all three views, including the saved headings of nightstands. [Front conventions and evidence](../benchmark/FRONT_CONVENTIONS.md)
+The strip above the packet names the generator on each side in the current order. **Check directions** opens the original plan and an operator record for each numbered object. The source and sheet bearings use clockwise degrees from the top of the plan. The check compares arrow origins and directions in all three views. [Front conventions and evidence](../benchmark/FRONT_CONVENTIONS.md)
 
 The gallery verifies each displayed PNG against its sealed checksum and keeps a bounded image cache in memory. The server listens on the loopback interface and sends private packets on demand with browser caching disabled. **Close viewer** stops the server. Browsing leaves study progress untouched.

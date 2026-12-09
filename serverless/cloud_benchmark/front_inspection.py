@@ -5,7 +5,9 @@ import xml.etree.ElementTree as ET
 
 from serverless.benchmark.geometry import room_regions
 from serverless.benchmark.numbered_evidence import ordered_objects
-from serverless.benchmark.review_annotations import annotation_meaning, presentation_label, includes_placement_headings
+from serverless.benchmark.review_annotations import (
+    annotation_meaning, includes_placement_headings, presentation_label, uses_opposing_obliques,
+)
 from serverless.cloud_benchmark import front_infinigen, front_layoutgpt, front_soilie
 
 SOURCES = {'soilie': front_soilie, 'infinigen_controlled': front_infinigen, 'layoutgpt': front_layoutgpt}
@@ -28,7 +30,7 @@ VIEW_LABELS = {'plan': 'Plan View', 'oblique': 'Oblique View', 'birdseye': "3D B
 def _drawing(xml, keys):
     root = ET.fromstring(xml)
     annotation_version = root.get('data-annotation-version')
-    cameras = OPPOSITE_VIEWS if includes_placement_headings(annotation_version) else VIEWS
+    cameras = OPPOSITE_VIEWS if uses_opposing_obliques(annotation_version) else VIEWS
     labels = [(n.get('data-key'), n.text) for n in root.iter() if 'data-key' in n.attrib]
     if labels != [(k, f'{k}. {v}') for k, v in keys.items()]:
         raise ValueError('Frozen drawing and source object keys disagree')
@@ -98,23 +100,16 @@ def inspect_scene(scene, svg):
         present = [v for v, arrows in drawings.items() if key in arrows]
         if not meaning:
             row['status'] = 'unexpected arrow' if present else 'unmarked'
-            # A bedside table can have a recorded placement heading without a
-            # unique access face. Show the source evidence only to the operator.
+            # Older sheets omitted some saved fronts. The operator can still
+            # inspect the original pose without attributing an arrow to the sheet.
             if keys[key] == 'nightstand' or (keys[key] == 'side table' and scene['model'] == 'infinigen_controlled'):
                 source = SOURCES[scene['model']].source_evidence(scene, item)
-                if scene['model'] == 'layoutgpt':
+                if keys[key] == 'nightstand':
                     source['rendererAxis'] = {'vector': source.pop('vector'), 'basis': source.pop('basis')}
-                    source['landmark'] = ('The prediction identifies a nightstand and its box pose. '
-                                          'It supplies no mesh or drawer-side landmark.')
                 row.update(source)
             continue
         evidence = SOURCES[scene['model']].source_evidence(scene, item)
-        if keys[key] == 'nightstand':
-            # Independent saved pose is enough for a placement comparison; it
-            # does not verify a functional front or invent a drawer/access side.
-            axis = evidence.get('rendererAxis')
-            if axis is not None:
-                evidence = dict(evidence, vector=axis['vector'], basis=axis['basis'])
+        if includes_placement_headings(annotation_version) and keys[key] == 'nightstand':
             row['directionKind'] = 'placement_heading'
         row.update(evidence)
         # A native observation can carry the real positions of individual parts.

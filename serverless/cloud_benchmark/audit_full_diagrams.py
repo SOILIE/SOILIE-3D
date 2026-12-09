@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 
 from shapely.geometry import LineString, Point
 from serverless.benchmark.stimuli import diagram
-from serverless.benchmark.review_annotations import includes_placement_headings
+from serverless.benchmark.review_annotations import uses_opposing_obliques
 from serverless.cloud_benchmark.staged_pilot import load_frozen, read, digest, write_new
 
 
@@ -30,7 +30,7 @@ def audit_diagram(scene, svg, *, annotation_version=None):
         raise ValueError('Diagram annotation policy changed')
     # All headings share the original solid green arrow. Compare shared CSS and
     # marker definitions as well as line attributes, so a later selector, inline
-    # override or alternate arrowhead cannot silently give nightstands a new key.
+    # override or alternate arrowhead cannot silently give any object a different arrow.
     styling = lambda root: [ET.tostring(n, encoding='unicode') for n in root.iter()
                             if n.tag.rsplit('}', 1)[-1] in ('style', 'marker')]
     if styling(old) != styling(new):
@@ -60,7 +60,7 @@ def audit_diagram(scene, svg, *, annotation_version=None):
                     raise ValueError('Missing or repeated heading key')
                 arrows[key] = node
             result[view] = arrows
-        required_views = ({'plan', 'oblique1', 'oblique2'} if includes_placement_headings(annotation_version)
+        required_views = ({'plan', 'oblique1', 'oblique2'} if uses_opposing_obliques(annotation_version)
                           else {'plan', 'oblique', 'birdseye'})
         if set(result) != required_views:
             raise ValueError('Missing front layers')
@@ -69,7 +69,7 @@ def audit_diagram(scene, svg, *, annotation_version=None):
     reservations, arrows_checked = [], 0
     for view, arrows in actual.items():
         if arrows.keys() != expected[view].keys():
-            raise ValueError('Front/placement-heading count changed')
+            raise ValueError('Direction arrow count changed')
         for key, arrow in arrows.items():
             reference = expected[view][key]
             non_coordinates = lambda node: {k: v for k, v in node.attrib.items() if k not in ('x1', 'x2', 'y1', 'y2')}
@@ -88,7 +88,7 @@ def audit_diagram(scene, svg, *, annotation_version=None):
             v, w = [b[i]-a[i] for i in (0, 1)], [d[i]-c[i] for i in (0, 1)]
             cosine = sum(x*y for x, y in zip(v, w))/(math.hypot(*v)*math.hypot(*w))
             if cosine < .999:
-                raise ValueError('Functional/placement heading changed')
+                raise ValueError('Projected direction changed')
             unit = [x/math.hypot(*v) for x in v]
             reservations.append(LineString([a, [b[i]+5*unit[i] for i in (0, 1)]]).buffer(10))
             arrows_checked += 1

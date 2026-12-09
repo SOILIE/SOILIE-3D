@@ -1,4 +1,6 @@
 from copy import deepcopy
+import hashlib
+import json
 import math
 import unittest
 import xml.etree.ElementTree as ET
@@ -8,10 +10,13 @@ from serverless.benchmark.import_layoutgpt import normalize
 from serverless.benchmark.review_annotations import (
     ALIASES, LAYOUTGPT_FRONT, LEGACY_LAYOUTGPT_FRONT, functional_front,
     annotation_direction, annotation_meaning, LEGACY_PRESENTATION_VERSION,
-    NIGHTSTAND_HEADING_MEANING, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION, layoutgpt_front, presentation_label,
+    FRONT_LEGEND, NIGHTSTAND_HEADING_MEANING, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION,
+    PREVIOUS_PRESENTATION_VERSION, layoutgpt_front, presentation_label,
 )
 from serverless.cloud_benchmark.audit_full_diagrams import audit_diagram
 from serverless.benchmark.stimuli import diagram
+from serverless.benchmark.numbered_evidence import inventory
+from serverless.benchmark.functional_evidence import spatial_facts, task_evidence
 from serverless.tests.test_benchmark_import import LayoutImportTests
 from serverless.study.export_pilot import matching_description
 
@@ -37,14 +42,17 @@ class AnnotationTests(unittest.TestCase):
                               [0, 0, 1, center[2]], [0, 0, 0, 1]]})
         return scene
 
-    def test_nightstand_headings_are_not_functional_access_fronts(self):
+    def test_nightstand_fronts_use_common_semantics_without_mutating_geometry(self):
         for model in ('soilie', 'layoutgpt', 'infinigen_controlled'):
             scene = self.nightstand_scene(model)
             original = deepcopy(scene)
             for item in scene['objects'][:2]:
-                self.assertIsNone(functional_front(scene, item))
+                self.assertEqual(item['frontDirection'], functional_front(scene, item))
                 self.assertEqual(item['frontDirection'], annotation_direction(scene, item))
-                self.assertEqual(NIGHTSTAND_HEADING_MEANING, annotation_meaning(item))
+                self.assertEqual('toward the accessible face', annotation_meaning(item))
+                self.assertEqual(NIGHTSTAND_HEADING_MEANING,
+                                 annotation_meaning(item, annotation_version=PREVIOUS_PRESENTATION_VERSION))
+                self.assertIsNone(functional_front(scene, item, annotation_version=PREVIOUS_PRESENTATION_VERSION))
                 self.assertIsNone(annotation_direction(scene, item, annotation_version=LEGACY_PRESENTATION_VERSION))
             self.assertIsNone(annotation_direction(scene, scene['objects'][2]))
             self.assertEqual(original, scene)
@@ -64,13 +72,13 @@ class AnnotationTests(unittest.TestCase):
                         layers = [n for n in root if n.get('data-front-layer')]
                         self.assertEqual(3, len(layers))
                         for layer in layers:
-                            arrows = [n for n in layer if n.get('data-direction-kind') == 'placement-heading']
+                            arrows = [n for n in layer if n.get('data-front-object')]
                             self.assertEqual(2, len(arrows))
                             self.assertEqual(2, len({n.get('data-front-object') for n in arrows}))
                             projected = projections[layer.get('data-front-layer')](*scene['objects'][0]['frontDirection'])
                             expected_length = math.hypot(*projected)
                             for arrow in arrows:
-                                self.assertEqual('placement-heading', arrow.get('data-direction-kind'))
+                                self.assertNotIn('data-direction-kind', arrow.attrib)
                                 self.assertEqual('front', arrow.get('class'))
                                 delta = [float(arrow.get(axis+'2'))-float(arrow.get(axis+'1')) for axis in ('x', 'y')]
                                 self.assertAlmostEqual(38, math.hypot(*delta), delta=.015)
@@ -78,7 +86,8 @@ class AnnotationTests(unittest.TestCase):
                                     self.assertAlmostEqual(actual/38, expected/expected_length, delta=.0003)
                         if numbered:
                             self.assertEqual(6, audit_diagram(scene, svg, annotation_version=PRESENTATION_VERSION))
-                        self.assertIn('Arrows show object directions.', svg)
+                        self.assertIn(FRONT_LEGEND, svg)
+                        self.assertNotIn('placement-heading', svg)
                         self.assertNotIn('heading-arrow', svg)
                         self.assertNotIn('stroke-dasharray', svg)
 
@@ -129,11 +138,11 @@ class AnnotationTests(unittest.TestCase):
         for corruption in ('remove', 'meaning', 'reverse'):
             root = ET.fromstring(svg)
             layer = next(n for n in root if n.get('data-front-layer') == 'oblique1')
-            arrow = next(n for n in layer if n.get('data-direction-kind') == 'placement-heading')
+            arrow = next(n for n in layer if n.get('data-front-object'))
             if corruption == 'remove':
                 layer.remove(arrow)
             elif corruption == 'meaning':
-                arrow.attrib.pop('data-direction-kind')
+                arrow.set('data-direction-kind', 'placement-heading')
             else:
                 for axis in ('x', 'y'):
                     arrow.set(axis+'2', str(2*float(arrow.get(axis+'1'))-float(arrow.get(axis+'2'))))
@@ -148,8 +157,7 @@ class AnnotationTests(unittest.TestCase):
         arrows = [n for n in root.iter() if n.get('class') == 'front']
         self.assertEqual(9, len(arrows))
         for arrow in arrows:
-            self.assertEqual({'class', 'data-front-object', 'x1', 'y1', 'x2', 'y2'},
-                             set(arrow.attrib) - {'data-direction-kind'})
+            self.assertEqual({'class', 'data-front-object', 'x1', 'y1', 'x2', 'y2'}, set(arrow.attrib))
         styles = [n.text for n in root.iter() if n.tag.endswith('style')]
         self.assertEqual(1, len(styles))
         self.assertIn('.front{stroke:#087f8c;stroke-width:2.4;marker-end:url(#front-arrow)}', styles[0])
@@ -158,7 +166,7 @@ class AnnotationTests(unittest.TestCase):
                      {'opacity': '0'})
         for override in overrides:
             changed = ET.fromstring(svg)
-            arrow = next(n for n in changed.iter() if n.get('data-direction-kind') == 'placement-heading')
+            arrow = next(n for n in changed.iter() if n.get('data-front-object'))
             arrow.attrib.update(override)
             with self.assertRaises(ValueError):
                 audit_diagram(scene, ET.tostring(changed), annotation_version=PRESENTATION_VERSION)
@@ -198,7 +206,7 @@ class AnnotationTests(unittest.TestCase):
         self.assertEqual([key for key, _ in ORDERED_REVIEW_VIEWS],
                          [n.get('data-front-layer') for n in root if n.get('data-front-layer')])
         self.assertNotIn('bird', ET.tostring(root, encoding='unicode'))
-        self.assertEqual(1, sum(n.text == 'Arrows show object directions.' for n in root))
+        self.assertEqual(1, sum(n.text == FRONT_LEGEND for n in root))
         projectors = (lambda p: ((p[0]-p[1])*.70710678, (p[0]+p[1])*.35355339-p[2]*.8660254),
                       lambda p: ((p[1]-p[0])*.70710678, -(p[0]+p[1])*.35355339-p[2]*.8660254))
         points = [[x, y, 0] for x, y in scene['room']['polygon']]
@@ -228,15 +236,60 @@ class AnnotationTests(unittest.TestCase):
         self.assertEqual(PRESENTATION_VERSION, root.get('data-annotation-version'))
         self.assertEqual(['plan', 'oblique1', 'oblique2'], [n.get('data-front-layer') for n in root if n.get('data-front-layer')])
         self.assertEqual(6, audit_diagram(scene, ET.tostring(root), annotation_version=PRESENTATION_VERSION))
-        self.assertIn('Arrows show object directions.', ET.tostring(root, encoding='unicode'))
+        self.assertIn(FRONT_LEGEND, ET.tostring(root, encoding='unicode'))
         for changed_label in ('camera', 'legend'):
             changed = deepcopy(root)
             if changed_label == 'camera':
                 next(n for n in changed if n.text == 'Oblique View 2').text = '3D bird’s-eye view'
             else:
-                next(n for n in changed if n.text == 'Arrows show object directions.').text = 'Special nightstand headings'
+                next(n for n in changed if n.text == FRONT_LEGEND).text = 'Special nightstand headings'
             with self.assertRaises(ValueError):
                 audit_diagram(scene, ET.tostring(changed), annotation_version=PRESENTATION_VERSION)
+
+    def test_explicit_previous_version_reproduces_original_svg_and_evidence_bytes(self):
+        # Captured before introducing uniform fronts. Do not regenerate these
+        # from current output: they protect already released v4 artifacts.
+        scene = self.nightstand_scene()
+        expected = {False: '5bcd5cf19cb1adf15769ebbc433545b07b11fc88b42b15c0728ecc0634fb842a',
+                    True: '7975218c60e9d48c411ddeedc5d2f6196c0f1d8a25fb292bac9f661c2390cd91'}
+        for numbered, checksum in expected.items():
+            svg = diagram(scene, numbered=numbered, annotation_version=PREVIOUS_PRESENTATION_VERSION)
+            self.assertEqual(checksum, hashlib.sha256(svg.encode()).hexdigest())
+        previous = inventory(scene, annotation_version=PREVIOUS_PRESENTATION_VERSION)
+        self.assertEqual('232c089024507dbf44df3fedc12fb17e6812883de2f12c8ed1fb37862cfc1242',
+                         hashlib.sha256(json.dumps(previous, sort_keys=True).encode()).hexdigest())
+        for version in (None, LEGACY_PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION):
+            facts = spatial_facts(scene, annotation_version=version)
+            self.assertEqual('ebb54727cc419a3882389c3d864fd8d17e9798234efba1ae9a80ab1d150257b2',
+                             hashlib.sha256(json.dumps(facts, sort_keys=True).encode()).hexdigest())
+
+    def test_current_inventory_and_front_geometry_treat_nightstands_like_storage(self):
+        for model in ('soilie', 'layoutgpt', 'infinigen_controlled'):
+            scene = self.nightstand_scene(model)
+            scene['objects'][2]['label'] = 'storage'
+            original = deepcopy(scene)
+            current = task_evidence(scene, 'access', annotation_version=PRESENTATION_VERSION)
+            self.assertEqual(3, len(current['spatialFacts']['fronts']))
+            for obj in current['objects']:
+                self.assertEqual('toward the accessible face', obj['front'])
+                self.assertEqual(obj['front'], obj['direction'])
+                self.assertEqual('functional_front', obj['directionKind'])
+            legacy = task_evidence(scene, 'access', annotation_version=PREVIOUS_PRESENTATION_VERSION)
+            self.assertEqual(1, len(legacy['spatialFacts']['fronts']))
+            self.assertEqual(scene, original)
+
+    def test_nightstand_front_geometry_uses_declared_axis_for_neighbors(self):
+        scene = self.nightstand_scene(angle=0)
+        stand, neighbor = scene['objects'][:2]
+        scene['objects'] = [stand, neighbor]
+        stand['corners'] = box_corners([2, 2, .5], [1, 1, 1])
+        neighbor.update(label='side_table', corners=box_corners([4, 2, .5], [1, 1, 1]))
+        facts = spatial_facts(scene, annotation_version=PRESENTATION_VERSION)
+        self.assertEqual('1', facts['fronts'][0]['object'])
+        self.assertEqual('2', facts['fronts'][0]['neighborsAcrossFront'][0]['object'])
+        self.assertEqual(1, facts['fronts'][0]['neighborsAcrossFront'][0]['signedGapInObjectDepths'])
+        stand['frontDirection'] = [-1, 0]
+        self.assertEqual([], spatial_facts(scene, annotation_version=PRESENTATION_VERSION)['fronts'][0]['neighborsAcrossFront'])
 
     def test_frozen_matching_thresholds_survive_presentation_only_rebuild(self):
         protocol = {'sampling': {'sourceSampling': [

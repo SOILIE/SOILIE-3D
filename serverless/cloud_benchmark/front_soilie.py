@@ -15,13 +15,9 @@ import math
 from pathlib import Path
 
 from modules.blender_names import blender_source_name
-from serverless.benchmark.review_annotations import FRONT_MEANINGS, presentation_label
+from serverless.benchmark.review_annotations import DECLARED_FRONT_MEANINGS, presentation_label
 
 _GENERATION = Path(__file__).resolve().parents[2] / '.codex/cohort-replacement-20261206/generation'
-# This is the sole nightstand variant in the frozen 865-scene source corpus.
-# Its round top, four legs and plain apron provide no drawer/door access face.
-# Pin the observation to geometry bytes rather than extending it to other assets.
-_NIGHT_STAND_SHA256 = '7ce376009583803a91554993841e5b7dbb4b08a7a39dfaf85f1ba701623cd370'
 
 
 def raw_front_candidates(degrees):
@@ -261,24 +257,7 @@ def source_evidence(scene, item):
     if scene.get('model') != 'soilie':
         return result
     axis = _saved_axis(item)
-    if presentation_label(item.get('label', '')) == 'nightstand':
-        native = asset_preview_info(item)
-        result.update(basis='No functional front asserted for this category',
-                      landmark='The saved renderer +X does not establish a functional access face.',
-                      asset=item.get('asset'), semanticFrontVerified=False,
-                      nativeAssetPreview=native, rendererAxis=axis)
-        if (native and native['asset'] == 'night_stand_0004.obj'
-                and native['sha256'] == _NIGHT_STAND_SHA256
-                and native['correctionDegreesXYZ'] == [0, 0, 0]):
-            result.update(
-                basis='Verified native nightstand has no visible distinguished access face',
-                landmark=('The exact native mesh has a round top, four legs and a plain apron; '
-                          'no visible drawer, door or handle distinguishes an access face. '
-                          'The zero-degree correction maps raw OBJ -X to corrected +X under both '
-                          'known importer bake orders; this renderer axis is not a functional front.'),
-                noFunctionalFrontVerified=True)
-        return result
-    if presentation_label(item.get('label', '')) not in FRONT_MEANINGS:
+    if presentation_label(item.get('label', '')) not in DECLARED_FRONT_MEANINGS:
         result.update(basis='No functional front asserted for this category',
                       landmark='A geometric axis would not establish a functional front.')
         return result
