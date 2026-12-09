@@ -112,13 +112,21 @@ when analyzing results across baselines. Each pair has five review
 dimensions with two opposite presentations per dimension, yielding
 4,800 planned judgments.
 
+All SOILIE rooms shown to reviewers belong to the final 10,000-room cohort.
+Before judging, we reproduced the archived layouts of the 107 rooms containing
+both a bed and a nightstand from their recorded seeds and ordered object lists,
+then applied the nearest-bed heading rule. The timing analysis retains the
+original generation measurements. The packet receipt
+links the final geometry to its private validation record. Each room pair
+keeps its assigned reviewers, presentation order and left/right positions.
+
 Keep documented exposure to earlier reviews when interpreting this sample.
 Of the 480 selected baseline rooms, 375 appeared in the recovered earlier
 full review and 82 appeared in development. None of the selected SOILIE
 rooms matched the recovered earlier SOILIE scene identifiers or digests.
 The records cannot establish whether a room was inspected informally.
 The private `source-exposure.json` under
-`cohorts/7c22aac030c36b506d93bd6ff4458415a48a50ceb8acff1acb452bf85891ee87/`
+`cohorts/359e863afc2f7b4b3bb56b76eb93c83cc7c63da3c5bc08635cf63836e84a055e/`
 records both flags for each pair before judging.
 
 The same private cohort directory holds `astra-max-review-preparation.json`.
@@ -231,7 +239,7 @@ For repeated library waves, construct `QueuePlanner(vault, manifest_sha)` once a
 From the SOILIE-3D repository root, the prepared cohort launcher supplies the existing private credential path and pinned watch-index identity:
 
 ```powershell
-& .\.codex\cohort-replacement-20261206\review-ready\Watch-Reviews.ps1
+& .\.codex\Watch-Reviews.ps1
 ```
 
 The watcher never launches a judge, writes R2, or shows room scores. It loads the compact independently hash-pinned assignment index once, then refreshes three paginated marker-key listings every 15 seconds. `Judgments saved`, both-orientation comparisons, fully judged pairs, four condition/room groups and five dimensions describe saved checkpoint coverage; the final answer/provenance audit remains separate. Reserved, capture-waiting and terminal unscored counts are unique assignments. Up to three pending reservations show neutral identity/group/profile and time since reservation, without asserting that a child is still live or estimating internal reasoning progress.
