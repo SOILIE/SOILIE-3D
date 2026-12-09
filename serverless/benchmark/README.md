@@ -668,6 +668,48 @@ Playwright, store artifacts in `.codex/`, and close their browser processes.
 Stop the loopback server when finished. Browser automation fills only choices
 supplied by a reviewer; it does not manufacture pilot judgments.
 
+### Room shape and architectural doors in the publication review
+
+The 480 selected pairs compare furniture arrangements within the floor outlines
+shown on the sheets. SOILIE builds a rectangular enclosure around its furniture
+and can expand it to contain the final placement. LayoutGPT's displayed rectangle
+uses the maximum length and width supplied in its prompt. Infinigen's outline
+follows its projected native floor mesh, including threshold geometry, holes
+and separate floor regions where present. These are different constraints on
+the placement task. Reviewers see anonymous A/B labels, but a distinctive
+outline can still suggest the source.
+[SOILIE enclosure](../../modules/render.py) · [LayoutGPT import](import_layoutgpt.py) · [Infinigen floor extraction](infinigen_metadata.py)
+
+Before collecting judgments, we checked the floor outlines for all 865 distinct
+rooms in the selected pairs. We measured rectangularity as floor area divided
+by the area of its smallest enclosing rectangle at any rotation. Floor area
+excludes holes. An exact rectangle has one region, no holes and a ratio within
+`1e-8` of 1. All 385 SOILIE and all 240 LayoutGPT rooms met that definition.
+For Infinigen, 10 of 120 bedrooms and 0 of 120 living rooms did. Allowing up
+to 1% missing area with the same topology gave 12 bedrooms and 1 living room.
+Median Infinigen rectangularity was 0.745 for bedrooms and 0.620 for living
+rooms. The 1% check describes geometric similarity. It has no established
+perceptual interpretation.
+
+Keep all 120 pairs per comparator and room type in the primary analysis.
+An outline matters to a rating only through observable consequences for its
+assigned dimension, such as a recess that leaves too little space to use a chair.
+Rectangularity itself earns neither a bonus nor a penalty. Report
+Infinigen outcomes by room type alongside its continuous rectangularity values,
+keeping both presentations of each pair together for each dimension and
+retaining ties. Any trend describes the selected rooms. The sample provides
+too few rectangular Infinigen rooms for a separate shape-controlled comparison
+across both room types. Isolating placement performance under identical
+architectural constraints would require a shared-floor-plan study.
+
+The sheets supply no room entrance location or swing direction. Access refers
+to local furniture use, such as clearance in front of a sofa or space to pull
+out a chair. Doorway clearance, entrance-to-furniture routes and emergency
+egress are outside the study. An indentation in a floor outline supplies no
+verified entrance. A cabinet door or drawer with an identified access face
+is a furniture feature and remains relevant.
+[Sheet geometry](stimuli.py) · [Access rubric](../study/functional_rubric_v5.py)
+
 ## Broad scene exploration and rolling evidence
 
 `diversity.py` freezes a separate, finite 260-attempt workload before observing
