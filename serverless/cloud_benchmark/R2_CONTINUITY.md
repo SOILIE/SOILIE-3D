@@ -130,7 +130,7 @@ The private `source-exposure.json` under
 records both flags for each pair before judging.
 
 The active preparation receipt is under
-`reviews/a16b5d0deef51d7f966f1fc6955856f52d725c87ca88049cb3bd56d6901ec0bc/supplements/uniform-modeled-fronts-v1/final-review-preparation.json`
+`reviews/4ee86d1b2443b3786fa41a55a8ddbf6c7b9e19e286b329f131bfe9a3bc2b1f2b/supplements/dimension-review-v7/final-review-preparation.json`
 in private R2. It records the sealed manifest, room and presentation audits, monitor
 index, and synthetic image-delivery check. The workstation launchers read the
 pinned receipt in `.codex/active-review-controls.json`. Use the receipt when
@@ -270,6 +270,7 @@ The strip above the packet names the generator on each side in the current order
 
 Open **Reviewer prompts** and choose a reviewer to read their exact system
 prompt, review instructions, evidence instructions and required response format.
+Every reviewer sees the same five dimension definitions before their assignment.
 Expand **Exact message for a room pair** to see the complete message with the
 evidence in that reviewer's assigned A/B order. All ten reviewers and all 480
 pairs are available. Returning to **Pair packets** restores the selected pair,

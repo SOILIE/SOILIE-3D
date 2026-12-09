@@ -21,7 +21,8 @@ from serverless.study import structured_rubric as v2
 from serverless.study import functional_rubric_v3 as rubric
 from serverless.study import functional_rubric_v4 as inventory_rubric
 from serverless.study import functional_rubric_v5 as heading_rubric
-from serverless.study import functional_rubric_v6 as current_rubric
+from serverless.study import functional_rubric_v6 as modeled_front_rubric
+from serverless.study import functional_rubric_v7 as current_rubric
 
 from serverless.cloud_benchmark.review_provider import (
     apply_review_config, select_review_config, validate_review_config, execution_artifact_audit,
@@ -29,6 +30,8 @@ from serverless.cloud_benchmark.review_provider import (
 )
 
 SEED = 'functional-use-v3-full-counterbalanced'
+SUPPORTED_RUBRICS = (rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION,
+                     modeled_front_rubric.VERSION, current_rubric.VERSION)
 
 
 def make_assignments(cases):
@@ -64,14 +67,16 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
     # New standard-catalog packages use uniform modeled fronts.
     if rubric_version is None:
         rubric_version = current_rubric.VERSION if catalog is None else inventory_rubric.VERSION
-    if rubric_version not in (rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION, current_rubric.VERSION):
+    if rubric_version not in SUPPORTED_RUBRICS:
         raise ValueError('Unknown full-review rubric')
     if (rubric_version == inventory_rubric.VERSION) != (catalog is not None):
         raise ValueError('The inventory review requires its audited expanded catalog')
-    opposite_obliques = rubric_version in (heading_rubric.VERSION, current_rubric.VERSION)
+    opposite_obliques = rubric_version in (heading_rubric.VERSION, modeled_front_rubric.VERSION, current_rubric.VERSION)
     instructions = {heading_rubric.VERSION: heading_rubric,
+                    modeled_front_rubric.VERSION: modeled_front_rubric,
                     current_rubric.VERSION: current_rubric}.get(rubric_version, rubric)
     annotations = {heading_rubric.VERSION: PREVIOUS_PRESENTATION_VERSION,
+                   modeled_front_rubric.VERSION: PRESENTATION_VERSION,
                    current_rubric.VERSION: PRESENTATION_VERSION}.get(rubric_version, LEGACY_PRESENTATION_VERSION)
     if review_config is not None:
         validate_review_config(review_config)
@@ -249,7 +254,7 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--catalog', type=Path, help='Explicit audited expanded catalog for a new inventory review')
-    parser.add_argument('--rubric-version', choices=(rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION, current_rubric.VERSION),
+    parser.add_argument('--rubric-version', choices=SUPPORTED_RUBRICS,
                         help='Select a frozen instruction set when reproducing a study')
     parser.add_argument("--provider", choices=("chatgpt", "codex-subagent"), help="Explicit provider for a new campaign only")
     parser.add_argument("--model", help="Requested family: GPT-6 Astra or GPT-6.2 Astra (backend alias is not inferred)")

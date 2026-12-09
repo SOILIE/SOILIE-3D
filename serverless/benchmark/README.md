@@ -258,6 +258,16 @@ toward the foot. Preparation checks the source convention and direction before
 drawing an arrow.
 [Source conventions](FRONT_CONVENTIONS.md)
 
+Each reviewer first reads the same five questions about orientation, relative
+size, object relationships, access and circulation, and overall room function.
+They then receive one assignment. Orientation asks which way a marked object
+faces. Access asks whether a person has room to reach and use it. A chair can
+face its desk with too little space to pull back, or face away with ample
+clearance. Relative size compares the volume ratios of object pairs.
+Relationships asks how the positions of two objects support a specific use.
+Room function asks which activities the arrangement supports as a whole.
+[Exact reviewer prompts](../study/functional_rubric_v7.py)
+
 Connected space erodes the room by 0.3 m and expands obstructions by 0.3 m for
 a 0.6 m-wide, 1.8 m-tall circular footprint. It reports the largest connected
 component as a percentage of room area, not a building-code or accessibility
