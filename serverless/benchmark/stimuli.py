@@ -14,7 +14,8 @@ import numpy as np
 from scipy.spatial import ConvexHull, QhullError
 
 from serverless.benchmark.geometry import Box, furniture, room_regions
-from serverless.benchmark.review_annotations import functional_front, presentation_label, PRESENTATION_VERSION
+from serverless.benchmark.review_annotations import (annotation_direction, includes_placement_headings,
+                                                     presentation_label, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION)
 
 SEED = 20260913
 PALETTE = ("#a3cff5", "#edbe96", "#bdb1eb", "#9fcbb0", "#edd590", "#b9c6d7")
@@ -75,7 +76,8 @@ def comparable_inventory(first, second):
     return all(left[name] == right[name] for name in anchors)
 
 
-def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=False, numbered=False, clear_fronts=False):
+def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=False, numbered=False, clear_fronts=False,
+            *, annotation_version=None):
     items = furniture(scene)
     # Explicit lists may intentionally contain only windows or other
     # architecture. Retain those real objects in the illustration without
@@ -102,34 +104,60 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         volume_labels.append(f"{label} {box.volume / smallest_volume:.1f}×")
     regions = room_regions(scene["room"])
     floor = scene["room"]["floorZ"]
-    description = ("Plan, oblique, and three-dimensional bird’s-eye views of an indoor arrangement "
+    current_presentation = includes_placement_headings(annotation_version)
+    camera_description = ('Plan and two opposite oblique views' if current_presentation
+                          else 'Plan, oblique, and three-dimensional bird’s-eye views')
+    description = (camera_description + " of an indoor arrangement "
                    + ("with front-direction arrows" if show_fronts else "with labelled boxes")
                    + (" and relative bounding-box volumes" if show_volumes else ""))
     if architecture_only:
-        description = ("Plan, oblique, and three-dimensional bird’s-eye views with 0 furniture objects; "
+        description = (camera_description + " with 0 furniture objects; "
                        + ("architectural object geometry is shown" if boxes else "only the room boundary is present"))
     render_fronts = show_fronts and not architecture_only
-    lines = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1080" role="img" aria-label="{description}">',
+    render_headings = (current_presentation and render_fronts
+                       and any(presentation_label(item['label']) == 'nightstand' for item, _ in boxes))
+    # New headings are screen-sized overlays in both numbered and text-labelled
+    # diagrams. Reserving them first prevents a later box or key from hiding one.
+    # Only the explicit current policy changes cameras and overlay presentation.
+    # Unversioned archive/publication calls retain the historical SVG renderer.
+    clear_fronts = clear_fronts or (current_presentation and render_fronts)
+    directions = {item['id']: annotation_direction(scene, item, annotation_version=annotation_version)
+                  for item, _ in boxes} if render_fronts else {}
+    version_attribute = f' data-annotation-version="{annotation_version}"' if current_presentation else ''
+    lines = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1080" role="img" aria-label="{description}"{version_attribute}>',
              '<rect width="720" height="1080" fill="#f2f4f6"/>',
              '<defs><marker id="front-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#087f8c"/></marker></defs>',
              '<style>text{font-family:Arial,sans-serif;fill:#25384a;font-size:12px} .title{font-size:17px;font-weight:bold} polygon,line{stroke-linejoin:round}.front{stroke:#087f8c;stroke-width:2.4;marker-end:url(#front-arrow)}</style>']
-    views = (
+    legacy_views = (
         ("plan", "Plan view", 34, lambda p: (p[0], -p[1])),
         ("oblique", "Oblique view", 354, lambda p: ((p[0]-p[1])*.70710678, (p[0]+p[1])*.35355339-p[2]*.8660254)),
         # A higher camera angle exposes more of the floor plane while retaining
         # height. It is still an orthographic neutral box view for both methods.
         ("birdseye", "3D bird’s-eye view", 674, lambda p: ((p[0]-p[1])*.70710678, (p[0]+p[1])*.61237244-p[2]*.5)),
     )
+    views = ((*ORDERED_REVIEW_VIEWS[0], 34, lambda p: (p[0], -p[1])),
+             (*ORDERED_REVIEW_VIEWS[1], 354, lambda p: ((p[0]-p[1])*.70710678, (p[0]+p[1])*.35355339-p[2]*.8660254)),
+             # P(Rz(180) p), with world Z unchanged. Rotating both XY terms is
+             # a half-turn about world-up, not a reflection of the first image.
+             (*ORDERED_REVIEW_VIEWS[2], 674, lambda p: ((p[1]-p[0])*.70710678, -(p[0]+p[1])*.35355339-p[2]*.8660254))) if current_presentation else legacy_views
+    room3 = [[[x,y,floor] for x,y in region["polygon"]] for region in regions]
+    frames = {}
+    for view, _, _, project in views:
+        projected = np.asarray([project(p) for ring in room3 for p in ring]
+                               + [project(p) for _,box in boxes for p in box.points])
+        low, high = projected.min(axis=0), projected.max(axis=0)
+        size = high-low
+        frames[view] = (low, size, min(610/max(size[0],1e-9),235/max(size[1],1e-9)))
+    # Both obliques use the limiting fit, so a camera change cannot masquerade
+    # as a size change. Each bounding extent is centered at this common zoom.
+    common_oblique_scale = min(frames[v][2] for v in ('oblique1', 'oblique2')) if current_presentation else None
     for view, title, origin_y, project in views:
         label_boxes = []
         overlays = []
         arrows = []
-        room3 = [[[x,y,floor] for x,y in region["polygon"]] for region in regions]
-        projected = np.asarray([project(p) for ring in room3 for p in ring]
-                               + [project(p) for _,box in boxes for p in box.points])
-        low,high = projected.min(axis=0),projected.max(axis=0)
-        size = high-low
-        scale = min(610/max(size[0],1e-9),235/max(size[1],1e-9))
+        low, size, scale = frames[view]
+        if current_presentation and view != 'plan':
+            scale = common_oblique_scale
         offset = [(720-size[0]*scale)/2,origin_y+26+(235-size[1]*scale)/2]
         def point(p):
             p = project(p)
@@ -142,7 +170,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         if clear_fronts and render_fronts:
             from shapely.geometry import LineString, box as rectangle
             for item, bounds in boxes:
-                front = functional_front(scene, item)
+                front = directions[item['id']]
                 if front is None:
                     continue
                 center = bounds.points.mean(axis=0)
@@ -156,7 +184,8 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                 tip = start + direction * 38
                 # Includes the arrowhead (which extends beyond the SVG line).
                 reserved = LineString([start, tip + direction * 5]).buffer(11)
-                arrows.append((labels[item['id']], start, tip, reserved))
+                kind = 'placement-heading' if render_headings and presentation_label(item['label']) == 'nightstand' else 'front'
+                arrows.append((labels[item['id']], start, tip, reserved, kind))
         def label_position(x, y, label):
             """Keep dense labels legible without moving the depicted geometry."""
             width, height = max(24, len(label) * 7), 15
@@ -167,12 +196,13 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                 width = height = 26
                 candidates = sorted(((dx, dy) for dx in range(-84, 85, 28) for dy in range(-84, 85, 28)),
                                     key=lambda value: (value[0] ** 2 + value[1] ** 2, value))
-                if clear_fronts:
-                    # Exhaust the full panel rather than silently placing a key
-                    # on a heading when furniture is unusually crowded.
-                    candidates += sorted(((px-x, py-y) for px in range(44, 677, 28)
-                                          for py in range(origin_y+40, origin_y+256, 28)),
-                                         key=lambda value: (value[0]**2 + value[1]**2, value))
+            if clear_fronts and (numbered or current_presentation):
+                # Exhaust the full panel rather than silently placing a label
+                # on a heading when furniture is unusually crowded. Text keys
+                # need the same fallback as numbered keys for the new headings.
+                candidates = list(candidates) + sorted(((px-x, py-y) for px in range(44, 677, 28)
+                                      for py in range(origin_y+40, origin_y+256, 28)),
+                                     key=lambda value: (value[0]**2 + value[1]**2, value))
             y_min, y_max = origin_y + 18, origin_y + 276
             for dx, dy in candidates:
                 px = min(696 - width / 2, max(24 + width / 2, x + dx))
@@ -185,7 +215,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                     label_boxes.append(box)
                     return px, py
             if clear_fronts:
-                raise ValueError('Cannot place a number clear of all arrows')
+                raise ValueError('Cannot place a label clear of all arrows')
             label_boxes.append((x - width / 2, y - height / 2, x + width / 2, y + height / 2))
             return x, y
         if architecture_only:
@@ -195,7 +225,8 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
             lines.append(polygon(exterior,"#ffffff",1,"#314d62",2.2))
             for ring in region.get("holes", []):
                 lines.append(polygon([[x,y,floor] for x,y in ring],"#f2f4f6",1,"#314d62",2.2))
-        for index,(item,box) in enumerate(sorted(boxes,key=lambda pair: float(pair[1].points.mean(axis=0)[0]+pair[1].points.mean(axis=0)[1]))):
+        depth_sign = -1 if view == 'oblique2' else 1
+        for index,(item,box) in enumerate(sorted(boxes,key=lambda pair: depth_sign*float(pair[1].points.mean(axis=0)[0]+pair[1].points.mean(axis=0)[1]))):
             label = labels[item['id']]
             if numbered:
                 lines.append(f'<g data-object="{label}">')
@@ -222,7 +253,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
             center = box.points.mean(axis=0)
             if view == "plan":
                 center[2] = floor
-            front = functional_front(scene, item) if render_fronts else None
+            front = directions.get(item['id'])
             if front is not None and not clear_fronts:
                 front = np.asarray(front,dtype=float)
                 length = float(np.linalg.norm(front))
@@ -249,16 +280,21 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                     f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="middle" dominant-baseline="central" style="font-size:14px;font-weight:bold">{label}</text></g>'])
                 continue
             label_x, label_y = label_position(x, y, label)
+            # The heading-enabled text mode needs the same final label layer as
+            # numbered keys: a later translucent box must not tint or hide text.
+            # Keep the historical text renderer byte-identical for old policies.
+            text_layer = overlays if current_presentation else lines
             if abs(label_x - x) + abs(label_y - y) > 3:
-                lines.append(f'<line x1="{x:.2f}" y1="{y:.2f}" x2="{label_x:.2f}" y2="{label_y:.2f}" stroke="#6b7d8c" stroke-width=".8"/>')
-            lines.append(f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-opacity=".9">{escape(label)}</text>')
+                text_layer.append(f'<line x1="{x:.2f}" y1="{y:.2f}" x2="{label_x:.2f}" y2="{label_y:.2f}" stroke="#6b7d8c" stroke-width=".8"/>')
+            text_layer.append(f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-opacity=".9">{escape(label)}</text>')
         lines.extend(overlays)
         if clear_fronts:
             lines.append(f'<g data-front-layer="{view}">')
-            for key, start, tip, _ in arrows:
+            for key, start, tip, _, kind in arrows:
                 coords = f'x1="{start[0]:.2f}" y1="{start[1]:.2f}" x2="{tip[0]:.2f}" y2="{tip[1]:.2f}"'
                 lines.append(f'<line {coords} stroke="white" stroke-width="6"/>')
-                lines.append(f'<line class="front" data-front-object="{key}" {coords}/>')
+                meaning = ' data-direction-kind="placement-heading"' if kind == 'placement-heading' else ''
+                lines.append(f'<line class="front" data-front-object="{key}"{meaning} {coords}/>')
             lines.append('</g>')
     lines.extend(['<line x1="24" x2="696" y1="320" y2="320" stroke="#c2cbd3"/>',
                   '<line x1="24" x2="696" y1="640" y2="640" stroke="#c2cbd3"/>'])
@@ -280,8 +316,10 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                   '<text x="24" y="1058">Values describe box volume, not shape or aspect ratio.</text>'])
     elif show_volumes:
         lines.append('<text x="24" y="1004">No object volumes: this scene contains only a room boundary.</text>')
-    if render_fronts:
-        lines.append('<text x="24" y="1076">Cyan arrows mark functional fronts; unmarked objects have no asserted front.</text>')
+    if render_fronts or (current_presentation and show_fronts):
+        legend = ('Arrows show object directions.'
+                  if current_presentation else 'Cyan arrows mark functional fronts; unmarked objects have no asserted front.')
+        lines.append(f'<text x="24" y="1076">{legend}</text>')
     lines.append('</svg>')
     return "\n".join(lines)
 
@@ -290,7 +328,7 @@ def stimulus_images(scene, output):
     """New content hashes preserve old review artifacts as immutable evidence."""
     paths = {}
     for variant, volumes in (('default', False), ('proportions', True)):
-        body = diagram(scene, show_volumes=volumes).encode()
+        body = diagram(scene, show_volumes=volumes, annotation_version=PRESENTATION_VERSION).encode()
         name = hashlib.sha256(body).hexdigest()[:24] + '.svg'
         path = output / name
         if path.exists() and path.read_bytes() != body:

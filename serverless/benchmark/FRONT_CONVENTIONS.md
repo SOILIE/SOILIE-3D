@@ -1,8 +1,8 @@
 # Functional-front annotations for the visual review
 
-These annotations describe final placements. They do not rotate, repair, rescale,
-or reselect scenes. Original scene digests remain unchanged; new stimulus hashes
-and the `functional-fronts-neutral-labels-v3` policy identify the presentation.
+These annotations describe final placements from the canonical scene geometry.
+The current review sheets use the `functional-fronts-nightstand-headings-neutral-labels-v4`
+presentation policy. The packet manifest records the policy and the image hashes.
 
 | Source | Canonical horizontal front | Conversion to benchmark XY |
 | --- | --- | --- |
@@ -31,8 +31,11 @@ and the `functional-fronts-neutral-labels-v3` policy identify the presentation.
 
 ## Review policy
 
-Arrows mean head-to-foot for beds, away from the backrest for seating, toward the
-working edge for desks, and toward the accessible face for storage/shelves.
+The same solid green arrow marks direction in all three views. It runs from head
+to foot for beds, away from the backrest for seating, toward the working edge for
+desks, toward the accessible face for storage and shelves, and along the saved
+placement heading for nightstands. Reviewers can compare a nightstand's heading
+with its bed's heading. Drawer access requires separate evidence.
 Tables, lamps, rugs and small accessories without an established functional
 front receive no arrow and are excluded from facing judgments. An unknown
 direction for a marked category aborts packet preparation.
@@ -57,7 +60,7 @@ Prior votes are never transferred to corrected inputs.
 
 ## Checking a numbered object in the operator gallery
 
-In **Check fronts**, locate the number in the original plan, then read the corresponding source entry. The comparison uses the saved generator pose and the arrow endpoints in the sealed source SVG for each view. It also checks that the arrow starts at the projected centre of the numbered object. The displayed direction passes the coordinate check when the difference is at most 0.1 degrees and the start is within 0.05 pixels. These tolerances allow for SVG coordinates rounded to hundredths of a pixel. A coordinate check alone cannot identify a headboard, a backrest or a cabinet opening.
+In **Check directions**, locate the number in the plan, then read the corresponding source entry. The comparison uses the saved generator pose and the arrow endpoints in the sealed source SVG for each view. It also checks that the arrow starts at the projected centre of the numbered object. The displayed direction passes the coordinate check when the difference is at most 0.1 degrees and the start is within 0.05 pixels. These tolerances allow for SVG coordinates rounded to hundredths of a pixel. A coordinate check alone cannot identify a headboard, a backrest or a cabinet opening.
 
 - **LayoutGPT** emits category-labelled boxes and yaw. The private operator lookup binds the original object index, label and box to the selected release row or retained API response. The entry identifies when only the ordered box is available. Visual confirmation of furniture landmarks requires a documented mesh realization using the original retrieval method.
 - **Infinigen** saves its asset-root transform. A factory rule explains where a part is normally placed. A check from a native Blender scene identifies the particular assembly and its measured landmarks. The gallery identifies which level of evidence is available for an object.
@@ -67,7 +70,7 @@ Operator source records and generator labels are separate from the frozen review
 
 ### Nightstands and side tables
 
-**Placement heading** in the operator gallery shows how the generator rotated an object. On the frozen sheets, a cyan arrow identifies a functional face, such as the side from which a drawer opens. SOILIE can also use its canonical heading for a placement rule even when the mesh has no visible drawer. To test whether a nightstand faces the same way as its bed, compare their two saved headings.
+Each object labelled **nightstand** has the same direction arrow as its bed, including when the nightstand mesh is rotationally symmetric. The operator gallery reports the source heading and its projection into each view.
 
 - All 80 SOILIE nightstands in the selected scenes use `night_stand_0004.obj`. Its saved heading agrees with the ordered box corners in every case. The retained mesh has a round top and four legs, with no visible drawer, door or handle distinguishing an access side. **Inspect native asset** opens that mesh.
 - All 196 LayoutGPT nightstands have an original category and yaw bound to the selected object. The predictions contain boxes without individual mesh identifiers. The gallery shows the signed model yaw and its bearing in the plan. [LayoutGPT mesh retrieval and rotation](https://github.com/UCSB-AI/LayoutGPT/blob/fc31954962553e5b65bf267a904a6930d50b1f5e/ATISS/scene_synthesis/utils.py)
@@ -75,4 +78,4 @@ Operator source records and generator labels are separate from the frozen review
 
 When a SOILIE room contains a bed and a nightstand, the renderer orients each nightstand to match the nearest bed. It measures distance between bounding-box centers in the floor plan before collision handling. The model input ID breaks an exact distance tie. Every nightstand in the 107 cohort rooms containing both objects retained its selected bed's heading after settlement.
 
-**Check fronts** gives the final heading difference for each numbered bed. Zero degrees means that the nightstand and the bed's head-to-foot axis point the same way. In a two-bed room the gallery displays both angles. The private geometry record identifies which bed the renderer selected before settlement.
+**Check directions** gives the final heading difference for each numbered bed. Zero degrees means that the nightstand and the bed's head-to-foot axis point the same way. In a two-bed room the gallery displays both angles. The private geometry record identifies which bed the renderer selected before settlement.

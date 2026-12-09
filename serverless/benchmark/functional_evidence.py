@@ -111,8 +111,8 @@ def spatial_facts(scene):
     return {'version': VERSION, 'pairs': pairs, 'fronts': fronts, 'chairCandidates': chairs}
 
 
-def task_evidence(scene, profile, facts=None, catalog=None):
-    evidence = inventory(scene)
+def task_evidence(scene, profile, facts=None, catalog=None, *, annotation_version=None):
+    evidence = inventory(scene, annotation_version=annotation_version)
     if profile == 'proportions':
         evidence['catalogPairExamples'] = volume_examples(evidence['objects'], catalog)
     else:

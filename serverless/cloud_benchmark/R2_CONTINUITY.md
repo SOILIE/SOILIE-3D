@@ -129,10 +129,12 @@ The private `source-exposure.json` under
 `cohorts/359e863afc2f7b4b3bb56b76eb93c83cc7c63da3c5bc08635cf63836e84a055e/`
 records both flags for each pair before judging.
 
-The same private cohort directory holds `astra-max-review-preparation.json`.
-It records the protocol and sealed-manifest hashes, owner, geometry audit,
-monitor index, and synthetic image-delivery check. It is the starting point
-for restoring the review on another machine.
+The active preparation receipt is under
+`reviews/6eacb6f4b7afbade97c7cfda554794096a275fd227d2323b01b9478409f7206f/supplements/opposite-obliques-refresh-v3/final-review-preparation.json`
+in private R2. It records the sealed manifest, room and presentation audits, monitor
+index, and synthetic image-delivery check. The workstation launchers read the
+pinned receipt in `.codex/active-review-controls.json`. Use the receipt when
+restoring the gallery or collection on another machine.
 
 #### Room storage during local generation
 
@@ -262,8 +264,8 @@ python -B -m serverless.cloud_benchmark.review_gallery --receipt $PreparationRec
 
 Scroll through one card per pair, use the left and right arrows, or enter a pair number. The room and baseline filters narrow the list. **Fit whole pair** shows all six views at once. Click the packet for its original resolution.
 
-**Swap A / B** opens the other frozen presentation. Each side contains a plan, an oblique view and a 3D bird’s-eye view of one room. **Judge text** shows the exact instructions and case evidence for the selected dimension and side order. **Copy reference** gives you the stable pair ID, room type, comparison group and side order to use when reporting an issue. The gallery controls and filter labels are visible only to the person browsing.
+**Swap A / B** opens the other frozen presentation. Each side shows **Plan View**, **Oblique View 1** and **Oblique View 2**. The two oblique views look at the room from opposite sides at the same elevation and scale. **Judge text** shows the exact instructions and case evidence for the selected dimension and side order. **Copy reference** gives you the stable pair ID, room type, comparison group and side order to use when reporting an issue. The gallery controls and filter labels are visible only to the person browsing.
 
-The strip above the packet names the generator on the left (A) and on the right (B) in the current order. **Check fronts** opens the original plan and an operator-only record for each numbered object. The source bearing and the sheet bearing both use clockwise degrees from the top of the plan. The check compares arrow origins and directions in all three views. Each object also describes the available evidence for its physical front. See the [front conventions and evidence](../benchmark/FRONT_CONVENTIONS.md).
+The strip above the packet names the generator on each side in the current order. **Check directions** opens the original plan and an operator record for each numbered object. The source and sheet bearings use clockwise degrees from the top of the plan. The check compares arrow origins and directions in all three views, including the saved headings of nightstands. [Front conventions and evidence](../benchmark/FRONT_CONVENTIONS.md)
 
 The gallery verifies each displayed PNG against its sealed checksum and keeps a bounded image cache in memory. The server listens on the loopback interface and sends private packets on demand with browser caching disabled. **Close viewer** stops the server. Browsing leaves study progress untouched.

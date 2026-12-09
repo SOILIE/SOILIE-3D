@@ -11,8 +11,8 @@ from shapely.geometry import LineString, Point
 from serverless.benchmark.geometry import box_corners
 from serverless.benchmark.functional_evidence import spatial_facts, task_evidence, reference_catalog
 from serverless.benchmark.stimuli import diagram
-from serverless.cloud_benchmark.full_review import bucket, make_assignments, results
-from serverless.cloud_benchmark.staged_pilot import SCHEMA, digest, write_new, record, delivery_prompt
+from serverless.cloud_benchmark.full_review import bucket, make_assignments, prepare, results
+from serverless.cloud_benchmark.staged_pilot import SCHEMA, STRATA, digest, write_new, record, delivery_prompt, load_frozen
 from serverless.study import functional_rubric_v3 as v3
 from serverless.study import structured_rubric as v2
 from serverless.tests.test_staged_pilot import cases
@@ -20,6 +20,47 @@ from serverless.tests.test_structured_pilot import scene
 
 
 class FullReviewTests(unittest.TestCase):
+    def test_default_and_historical_packets_use_their_own_nightstand_policy(self):
+        room = scene()
+        room['objects'][1]['label'] = 'nightstand'
+        scratch = Path(__file__).parents[2]/'.codex/tests'
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as temp:
+            source = Path(temp)/'source'
+            write_new(source/'preflight.json', {'passed': True})
+            write_new(source/'source-scenes.json', {'scenes': [room]})
+            for name, baseline in (('set-a','layoutgpt'), ('set-b','infinigen_controlled')):
+                cases = [{'id':kind, 'title':kind, 'balanceStratum':kind, 'comparisonCondition':baseline}
+                         for kind in ('bedroom', 'living_room')]
+                pairs = [{'caseId':c['id'], 'soilieScene':room['id'], 'baselineScene':room['id'],
+                          'soilieDigest':digest(room), 'baselineDigest':digest(room)} for c in cases]
+                write_new(source/name/'protocol.json', {'cases':cases, 'stimulusEvidence':pairs})
+            for label, version in (('current', None), ('historical', v3.VERSION)):
+                target = Path(temp)/label
+                prepare(source, target, expected_counts=dict.fromkeys(STRATA, 1), rubric_version=version)
+                manifest = load_frozen(target)
+                resource, = manifest['sourceImages'].values()
+                svg = ET.parse(target/resource['file'])
+                layers = [n.get('data-front-layer') for n in svg.iter() if n.get('data-front-layer')]
+                if version is None:
+                    self.assertEqual(['plan', 'oblique1', 'oblique2'], layers)
+                    self.assertEqual(layers, [v['id'] for v in manifest['views']])
+                    self.assertEqual(['Plan View', 'Oblique View 1', 'Oblique View 2'],
+                                     [v['label'] for v in manifest['views']])
+                else:
+                    self.assertEqual(['plan', 'oblique', 'birdseye'], layers)
+                    self.assertNotIn('views', manifest)
+                arrows = [n for n in svg.iter() if n.get('class') == 'front'
+                          and n.get('data-direction-kind') == 'placement-heading']
+                self.assertEqual(3 if version is None else 0, len(arrows))
+                self.assertEqual('functional-use-v5' if version is None else version, manifest['rubricVersion'])
+                reviewer = manifest['reviewers'][0]
+                self.assertEqual(version is None, 'placement heading' in reviewer['reviewPrompt'].lower())
+                obj = next(o for o in manifest['assignments'][0]['evidence']['left']['objects']
+                           if o['category'] == 'nightstand')
+                self.assertEqual('placement_heading' if version is None else None, obj.get('directionKind'))
+                self.assertIsNone(obj['front'])
+
     def test_all_nine_vote_combinations(self):
         expected = {('model_a','model_a'):('model_a','win_win'), ('model_b','model_b'):('model_b','win_win'),
                     ('tie','tie'):('tie','same_tie'), ('model_a','model_b'):('disagreement','opposite_winner')}

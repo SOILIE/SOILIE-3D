@@ -74,8 +74,9 @@ def source_evidence(scene, item):
         result['basis'] = 'No functional front asserted for this category'
         return result
     if operator_only:
-        # A coordinate heading remains useful for audit overlays even when no
-        # functional front is asserted. Never promote it into the scored arrow.
+        # Preserve the coordinate heading separately from functional access.
+        # A reviewer may score a nightstand placement arrow without claiming
+        # that this axis identifies a drawer or a unique accessible face.
         result['rendererAxis'] = {'vector': None, 'basis': result['basis']}
         result['basis'] = 'No functional front asserted for this category'
         result['semanticFrontVerified'] = False

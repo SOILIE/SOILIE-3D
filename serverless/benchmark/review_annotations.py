@@ -6,7 +6,10 @@ or from which direction would make a layout look better. See FRONT_CONVENTIONS.m
 import math
 
 
-PRESENTATION_VERSION = 'functional-fronts-neutral-labels-v3'
+LEGACY_PRESENTATION_VERSION = 'functional-fronts-neutral-labels-v3'
+PRESENTATION_VERSION = 'functional-fronts-nightstand-headings-neutral-labels-v4'
+ORDERED_REVIEW_VIEWS = (('plan', 'Plan View'), ('oblique1', 'Oblique View 1'), ('oblique2', 'Oblique View 2'))
+NIGHTSTAND_HEADING_MEANING = 'saved placement heading; not a drawer/access direction'
 LAYOUTGPT_FRONT = '3D-FRONT local +Z mapped to benchmark XY'
 LEGACY_LAYOUTGPT_FRONT = 'released local +X orientation heading'
 
@@ -71,6 +74,11 @@ def functional_front(scene, item):
     """
     if presentation_label(item['label']) not in FRONT_MEANINGS:
         return None
+    return _source_direction(scene, item)
+
+
+def _source_direction(scene, item):
+    """Adapt a saved source axis, including frozen LayoutGPT's earlier +X axis."""
     front = item.get('frontDirection')
     convention = item.get('frontConvention')
     if front is None:
@@ -88,3 +96,48 @@ def functional_front(scene, item):
     if convention == 'fixture functional front' and scene.get('fixture') is True:
         return [x, y]
     raise ValueError(f"Unverified front convention for {scene.get('id')}/{item.get('id')}: {convention}")
+
+
+def includes_placement_headings(annotation_version):
+    """Select the explicit opposing-oblique/heading policy, or frozen cameras.
+
+    The presentation ID covers cameras as well as arrow semantics. Unversioned
+    archive calls and the explicit legacy ID retain plan/oblique/bird's-eye;
+    current reviewer calls opt into plan/oblique1/oblique2 and saved headings.
+    """
+    if annotation_version == PRESENTATION_VERSION:
+        return True
+    if annotation_version in (None, LEGACY_PRESENTATION_VERSION):
+        return False
+    raise ValueError(f'Unknown annotation version: {annotation_version}')
+
+
+def annotation_meaning(item, *, annotation_version=PRESENTATION_VERSION):
+    if includes_placement_headings(annotation_version) and presentation_label(item['label']) == 'nightstand':
+        return NIGHTSTAND_HEADING_MEANING
+    return FRONT_MEANINGS.get(presentation_label(item['label']))
+
+
+def annotation_direction(scene, item, *, annotation_version=PRESENTATION_VERSION):
+    """Return a functional front or an explicitly labelled nightstand heading.
+
+    Symmetry does not erase a saved placement rotation. It also cannot establish
+    a drawer opening. Side tables therefore remain unmarked, and nightstand
+    headings are never returned by functional_front for access calculations.
+    """
+    if not includes_placement_headings(annotation_version) or presentation_label(item['label']) != 'nightstand':
+        return functional_front(scene, item)
+    direction = _source_direction(scene, item)
+    if scene['model'] in ('infinigen', 'infinigen_controlled'):
+        # A real Infinigen nightstand must retain the emitted assembly-root pose;
+        # the factory name or the shape of its enclosing box cannot supply it.
+        transform = item.get('transform')
+        try:
+            root_axis = unit_xy([transform[0][0], transform[1][0]])
+            valid_matrix = len(transform) == 4 and all(len(row) == 4 for row in transform)
+            valid_matrix = valid_matrix and all(math.isfinite(float(v)) for row in transform for v in row)
+        except (TypeError, IndexError, ValueError):
+            valid_matrix = False
+        if not valid_matrix or math.dist(root_axis, direction) > 1e-6:
+            raise ValueError(f"Missing or inconsistent Infinigen nightstand root heading for {item.get('id')}")
+    return direction

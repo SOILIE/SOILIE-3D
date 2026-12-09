@@ -155,7 +155,7 @@
   </dialog>
   <dialog id="front-dialog" aria-labelledby="front-title">
     <div class="dialog-shell">
-      <header class="dialog-header"><div><h2 id="front-title">Check object fronts</h2><div class="dialog-subtitle" id="front-reference"></div></div><button id="front-close" autofocus>Close check</button></header>
+      <header class="dialog-header"><div><h2 id="front-title">Check object directions</h2><div class="dialog-subtitle" id="front-reference"></div></div><button id="front-close" autofocus>Close check</button></header>
       <div class="front-body"><div class="front-plan"><img id="front-plan-img" alt="Plan views cropped from the original judge image"></div><div id="front-results" aria-live="polite"></div></div>
     </div>
   </dialog>
@@ -259,7 +259,7 @@
           announce('Select and copy the stable pair reference.');
         }
       };
-      const fronts = node('button', 'inspect-fronts', 'Check fronts');
+      const fronts = node('button', 'inspect-fronts', 'Check directions');
       fronts.onclick = () => openFronts(pair);
       actions.append(full, fronts, text, copy);
       header.append(heading, actions);
@@ -459,7 +459,7 @@
         const card = node('article');
         card.append(node('strong', '', '#' + item.number + ' ' + item.label));
         if (item.status === 'unmarked') {
-          card.append(node('span', '', ' · No front assigned'));
+          card.append(node('span', '', ' · No sheet direction assigned'));
           if (item.rendererAxis) {
             const dirs = node('div', 'compare-headings');
             dirs.append(heading('Placement heading', item.rendererAxis.vector));
@@ -468,9 +468,16 @@
         } else {
           const status = node('p', item.status === 'pose agrees' ? '' : 'warning', item.status === 'pose agrees' ?
             'Arrow follows the recorded pose in all three views.' : item.status);
-          const dirs = node('div', 'compare-headings');
-          dirs.append(heading('Source', item.vector), heading('Sheet', item.planVector));
-          card.append(node('p', '', item.meaning || ''), dirs, status);
+          card.append(node('p', '', item.meaning || ''), status);
+          for (const [view, check] of Object.entries(item.checks || {})) {
+            const dirs = node('div', 'compare-headings');
+            dirs.append(node('strong', '', check.viewLabel || view), heading('Projected source', check.sourceVector),
+                        heading('Sheet', check.sheetVector));
+            card.append(dirs);
+            const angle = check.angleDegrees == null ? 'unavailable' : Number(check.angleDegrees.toFixed(2)) + '°';
+            const origin = check.originPixels == null ? 'unavailable' : Number(check.originPixels.toFixed(3)) + ' px';
+            card.append(node('small', '', 'Direction difference: ' + angle + ' · origin difference: ' + origin));
+          }
         }
         if (item.basis) card.append(node('p', '', item.basis));
         for (const bed of item.bedHeadingDifferences || []) {
@@ -523,7 +530,7 @@
         if (controller.signal.aborted) return;
         const columns = node('div', 'front-columns');
         columns.append(frontColumn('left', data.left, pair), frontColumn('right', data.right, pair));
-        $('front-results').replaceChildren(node('p', '', 'Bearings are measured clockwise from the top of the plan. Each object lists the evidence for its physical front.'), columns);
+        $('front-results').replaceChildren(node('p', '', 'Bearings are measured clockwise from the top of each view. Source and sheet directions are compared in all three cameras. A saved placement heading records generator rotation without establishing a drawer or access face.'), columns);
       } catch {
         if (!controller.signal.aborted) $('front-results').textContent = 'Could not verify the source for this pair. Close and reopen to retry.';
       }

@@ -12,12 +12,14 @@ import json
 from pathlib import Path
 
 from serverless.benchmark.functional_evidence import reference_catalog, spatial_facts, task_evidence
+from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION
 from serverless.benchmark.stimuli import diagram
 from serverless.cloud_benchmark.staged_pilot import (MODEL, EFFORT, SCHEMA, STRATA, SYSTEM,
     read, write_new, digest, load_frozen, delivery_prompt, validate_answer, validate_receipt)
 from serverless.study import structured_rubric as v2
 from serverless.study import functional_rubric_v3 as rubric
 from serverless.study import functional_rubric_v4 as inventory_rubric
+from serverless.study import functional_rubric_v5 as heading_rubric
 
 from serverless.cloud_benchmark.review_provider import (
     apply_review_config, select_review_config, validate_review_config, execution_artifact_audit,
@@ -38,6 +40,8 @@ def make_assignments(cases):
                 for stream in (0, 1):
                     reviewer = f'reviewer-{dimension*2+stream+1:02}'
                     swap = (index + stream) % 2
+                    # Slot IDs are part of the original randomization. Revised
+                    # presentations have a separate protocol hash and vault.
                     row = {'assignmentId': digest([rubric.VERSION, reviewer, case['pairId']])[:24],
                            'reviewerId': reviewer, 'profile': profile, 'pairId': case['pairId'],
                            'baseline': case['baseline'], 'roomType': case['roomType'], 'title': case['title'],
@@ -53,7 +57,18 @@ def make_assignments(cases):
     return sorted(rows, key=lambda r: digest([SEED, 'delivery-order', r['assignmentId']]))
 
 
-def prepare(source, output, catalog=None, expected_counts=None, review_config=None):
+def prepare(source, output, catalog=None, expected_counts=None, review_config=None, rubric_version=None):
+    # The expanded catalog has its own frozen instructions. New standard-catalog
+    # reviews show nightstand headings and use the instructions for those sheets.
+    if rubric_version is None:
+        rubric_version = heading_rubric.VERSION if catalog is None else inventory_rubric.VERSION
+    if rubric_version not in (rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION):
+        raise ValueError('Unknown full-review rubric')
+    if (rubric_version == inventory_rubric.VERSION) != (catalog is not None):
+        raise ValueError('The inventory review requires its audited expanded catalog')
+    with_headings = rubric_version == heading_rubric.VERSION
+    instructions = heading_rubric if with_headings else rubric
+    annotations = PRESENTATION_VERSION if with_headings else LEGACY_PRESENTATION_VERSION
     if review_config is not None:
         validate_review_config(review_config)
     source, output = Path(source).resolve(), Path(output).resolve()
@@ -88,7 +103,7 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
             scene = scenes[expected[role + 'Scene']]
             if digest(scene) != expected[role + 'Digest']:
                 raise ValueError('Original geometry changed')
-            raw = diagram(scene, numbered=True, clear_fronts=True).encode()
+            raw = diagram(scene, numbered=True, clear_fronts=True, annotation_version=annotations).encode()
             url = '/benchmarks/stimuli/' + digest(raw)[:24] + '.svg'
             if url not in images:
                 file = 'source-images/' + Path(url).name
@@ -98,15 +113,16 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
                     stream.write(raw)
                 images[url] = {'file': file, 'sha256': digest(raw)}
                 facts = spatial_facts(scene)
-                evidence_cache[url] = {p: task_evidence(scene, p, facts, catalog) for p in rubric.PROFILES}
+                evidence_cache[url] = {p: task_evidence(scene, p, facts, catalog, annotation_version=annotations)
+                                       for p in rubric.PROFILES}
             case[field] = url
             scene_provenance[case['pairId'] + ':' + role] = {
                 'sceneId': scene['id'], 'sceneSha256': digest(scene), 'image': url}
     rows, reviewers = make_assignments(cases), []
     system = SYSTEM.replace('attached image only', 'attached image and supplied neutral case evidence only')
     for index, profile in enumerate(p for p in rubric.PROFILES for _ in range(2)):
-        exact = rubric.prompt(profile)
-        dimension_version = rubric.VERSION
+        exact = instructions.prompt(profile)
+        dimension_version = instructions.VERSION
         if catalog is not None:
             exact = inventory_rubric.prompt(profile)
             dimension_version = inventory_rubric.version(profile)
@@ -114,9 +130,9 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
             'rubricVersion': dimension_version, 'reviewPrompt': exact, 'promptHash': digest(exact.encode()),
             'systemPrompt': system, 'systemPromptHash': digest(system.encode()), 'model': MODEL, 'reasoningEffort': EFFORT,
             'reportedModel': 'GPT-5.6 Sol', 'reportedReasoningEffort': 'Extra High',
-            'collectionStatus': 'collect_missing_with_exact_input_retention', 'checklistInstructions': rubric.CHECKLIST,
-            'responseSchema': v2.schema(SCHEMA), 'stimulusVersion': rubric.STIMULUS_VERSION,
-            'evidenceInstruction': rubric.EVIDENCE_INSTRUCTION})
+            'collectionStatus': 'collect_missing_with_exact_input_retention', 'checklistInstructions': instructions.CHECKLIST,
+            'responseSchema': v2.schema(SCHEMA), 'stimulusVersion': instructions.STIMULUS_VERSION,
+            'evidenceInstruction': instructions.EVIDENCE_INSTRUCTION})
     # Historical calibration exposure is recorded, never secretly removed from
     # the fixed sample or passed off as a fresh held-out test.
     development = set(read(source / 'preflight.json').get('developmentPairIds', []))
@@ -125,13 +141,13 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
             prior = load_frozen(directory)
             development.update(prior['selectedPairs'])
             development.update(prior['excludedCalibrationPairs'])
-    manifest = {'schemaVersion': 3, 'stage': 'full_counterbalanced', 'rubricVersion': 'functional-use-v4' if catalog is not None else rubric.VERSION,
-        'stimulusVersion': rubric.STIMULUS_VERSION, 'seed': SEED, 'sourceRoot': str(source),
+    manifest = {'schemaVersion': 3, 'stage': 'full_counterbalanced', 'rubricVersion': rubric_version,
+        'stimulusVersion': instructions.STIMULUS_VERSION, 'seed': SEED, 'sourceRoot': str(source),
         'sourceProtocolHashes': source_hashes, 'sceneProvenance': scene_provenance,
         'fullPairIds': sorted(c['pairId'] for c in cases), 'fullPairSetSha256': digest(sorted(c['pairId'] for c in cases)),
         'developmentPairIds': sorted(development), 'reviewers': reviewers, 'assignments': rows,
         'sourceImages': images, 'model': MODEL, 'reasoningEffort': EFFORT, 'outputSchema': v2.schema(SCHEMA),
-        'evidenceInstruction': rubric.EVIDENCE_INSTRUCTION, 'referenceCatalog': reference_catalog() if catalog is None else catalog,
+        'evidenceInstruction': instructions.EVIDENCE_INSTRUCTION, 'referenceCatalog': reference_catalog() if catalog is None else catalog,
         'referenceCatalogSha256': digest(reference_catalog() if catalog is None else catalog), 'expectedMainJudgements': len(rows), 'expectedControls': 0,
         'expectedPairedComparisons': len(rows)//2, 'fullCampaignAuthorized': True, 'releaseEligible': False,
         'retainedRoomFunctionSha256': digest([]),
@@ -140,6 +156,11 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
             'rule': 'A/A or A/tie -> A; B/B or B/tie -> B; tie/tie -> tie; A/B -> disagreement.',
             'reportSubtypes': ['win_win','win_tie'],
             'interpretation': 'Directional support, not calibrated confidence or accuracy. Preserve exact agreement and disagreements; neither ties nor reversals are discarded.'}}
+    if with_headings:
+        manifest['annotationVersion'] = annotations
+        manifest['views'] = [{'id': key, 'label': label} for key, label in ORDERED_REVIEW_VIEWS]
+        manifest['obliqueCamera'] = {'elevationDegrees': 30, 'azimuthSeparationDegrees': 180,
+                                    'scale': 'shared within room'}
     apply_review_config(manifest, review_config)
     for row in rows:
         row['evidence'] = {side: deepcopy(evidence_cache[row[side + 'Source']][row['profile']]) for side in ('left','right')}
@@ -224,6 +245,8 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--catalog', type=Path, help='Explicit audited expanded catalog for a new inventory review')
+    parser.add_argument('--rubric-version', choices=(rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION),
+                        help='Select a frozen instruction set when reproducing a study')
     parser.add_argument("--provider", choices=("chatgpt", "codex-subagent"), help="Explicit provider for a new campaign only")
     parser.add_argument("--model", help="Requested family: GPT-6 Astra or GPT-6.2 Astra (backend alias is not inferred)")
     parser.add_argument("--effort", help="Explicit reasoning effort for a new campaign only")
@@ -231,5 +254,6 @@ if __name__ == '__main__':
     config = select_review_config(args.provider, args.model, args.effort)
     if config is not None and not args.prepare:
         parser.error("Model selection is allowed only while preparing a new campaign")
-    print(json.dumps(prepare(args.source, args.root, catalog=read(args.catalog) if args.catalog else None, review_config=config)
+    print(json.dumps(prepare(args.source, args.root, catalog=read(args.catalog) if args.catalog else None,
+                             review_config=config, rubric_version=args.rubric_version)
                      if args.prepare else results(args.root)))

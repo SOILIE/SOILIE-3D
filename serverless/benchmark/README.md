@@ -250,12 +250,12 @@ Architecture is explicitly classified in `ARCHITECTURE`; parts of one semantic
 assembly do not collide with each other. Importers must preserve instance IDs
 and group parts into one semantic object before matching counts.
 
-Orientation stimuli use explicit source headings rather than inferring a front
-from an unlabeled box. SOILIE assets are normalized so local +X is their front;
-the final world-space direction is derived from the unchanged model transform.
-LayoutGPT headings use its released orientation angle and local +X convention.
-Every stimulus displays these headings as cyan arrows in all three views, and
-generation fails if any object lacks a finite direction.
+The review sheets use recorded source headings. SOILIE uses the corrected
+asset's local +X axis in its final pose. LayoutGPT uses its released yaw and
+the 3D-FRONT local +Z axis. The same solid green arrow marks each directional
+object, including every nightstand, in all three views. Preparation checks
+the source convention and direction before drawing an arrow.
+[Source conventions](FRONT_CONVENTIONS.md)
 
 Connected space erodes the room by 0.3 m and expands obstructions by 0.3 m for
 a 0.6 m-wide, 1.8 m-tall circular footprint. It reports the largest connected
@@ -604,8 +604,10 @@ up to 120. A SOILIE room may appear once in each comparator's sample. Among
 assignments of that size, preserve as many previously chosen pairs as possible,
 then minimize total role disagreement plus absolute density difference.
 Resolve numerical ties using sorted scene identifiers in the frozen assignment
-implementation. Select pairs before scoring. Reviewers see method-blind plan,
-oblique and 3D bird's-eye views.
+implementation. Select pairs before scoring. Reviewers see one plan and two
+oblique views of each room. The oblique cameras have the same elevation and
+image scale and face the room from azimuths 180 degrees apart. Each object
+keeps its number across the three views and both left/right presentations.
 
 Report the achieved role agreement and density gaps separately for each
 comparator and room type. As a secondary analysis, calculate the fraction of

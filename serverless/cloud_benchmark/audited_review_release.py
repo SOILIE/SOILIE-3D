@@ -80,11 +80,12 @@ def compile_release(root, output):
     packets = read(root / 'packets/index.json')
     image_prefix = '/data/files/outputs/website-comparisons/review/' + report['protocolSha256'][:16] + '/'
     matching = read(Path(protocol['sourceRoot']) / 'matching.json')['pairs']
+    view_names = ', '.join(view['label'] for view in protocol['views']) if 'views' in protocol else 'plan, oblique and bird’s-eye'
     methods = {
         'pairing': 'Same room type, instance count and bed/sofa count; normalized category inventories differ by at most one substitution. Pairing does not consult preferences or quality scores.',
         'density': 'Density is the sum of individual furniture footprint areas divided by floor area (overlap counted separately). The absolute between-room density difference is at most 0.25 for LayoutGPT and 1.0 for Infinigen; these are not identical-density workloads.',
         'selection': 'Baseline inventories were requested to match available SOILIE inventories. Results describe this selected sample, not unrestricted generator output.',
-        'evidence': 'Each isolated judgment receives one paired image with plan, oblique and bird’s-eye box views, a dimension-specific prompt, and structured case evidence. Non-size tasks receive computed geometry facts, including distances and potential obstructions. Size receives all within-room volume ratios and an illustrative sourced size-reference catalog.',
+        'evidence': f'Each isolated judgment receives one paired image with {view_names} box views, a dimension-specific prompt, and structured case evidence. Non-size tasks receive computed geometry facts, including distances and potential obstructions. Size receives all within-room volume ratios and an illustrative sourced size-reference catalog.',
         'aggregation': 'For each question, two independent contexts see opposite left/right orders. Same winner or winner plus tie supports that model; two ties form Tie; opposite winners form Disagreement. Every pair contributes once. Win plus tie is not unanimous agreement.',
         'limits': 'One AI model, not human validation. Geometry hints and supplied reference values can influence judgments. Shared SOILIE rooms make pairs dependent; counts are descriptive, not a population confidence interval or an overall model ranking.',
         'inventoryCounts': dict(Counter(str(p['substitutions']) for p in matching)),

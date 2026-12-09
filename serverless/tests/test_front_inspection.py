@@ -9,6 +9,7 @@ from serverless.benchmark.functional_evidence import task_evidence
 from serverless.benchmark.geometry import box_corners
 from serverless.benchmark.import_layoutgpt import normalize
 from serverless.benchmark.stimuli import diagram
+from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION
 from serverless.cloud_benchmark.front_inspection import inspect_scene
 
 
@@ -25,7 +26,8 @@ class FrontInspectionTests(unittest.TestCase):
         self.scene = {'model': 'infinigen_controlled', 'id': 'test-room',
                       'room': {'floorZ': 0, 'polygon': [[0, 0], [0, 4], [4, 4], [4, 0]]},
                       'objects': [table, chair]}
-        self.svg = diagram(self.scene, numbered=True, clear_fronts=True).encode()
+        self.svg = diagram(self.scene, numbered=True, clear_fronts=True,
+                           annotation_version=LEGACY_PRESENTATION_VERSION).encode()
 
     def test_source_pose_and_numbering_across_all_views(self):
         # Ignore a corrupt stored front annotation when checking the already frozen drawing.
@@ -64,7 +66,7 @@ class FrontInspectionTests(unittest.TestCase):
         scene = normalize({'prompt': 'max length 10px, max width 8px',
                            'object_list': [['nightstand', box], ['table', dict(box, left=8)]]},
                           'bedroom', 0, 'fixture')
-        svg = diagram(scene, numbered=True, clear_fronts=True)
+        svg = diagram(scene, numbered=True, clear_fronts=True, annotation_version=LEGACY_PRESENTATION_VERSION)
         stand, table = inspect_scene(scene, svg)['objects']
         self.assertEqual(stand['status'], 'unmarked')
         self.assertIsNone(stand['planVector'])
@@ -85,7 +87,7 @@ class FrontInspectionTests(unittest.TestCase):
                 'label': label, 'id': str(i), 'corners': box_corners([1+i, 1, .5], [.6, .8, 1], yaw),
                 'frontConvention': 'SOILIE-3D asset-corrected local +X',
                 'frontDirection': [math.cos(angle), math.sin(angle)]})
-        svg = diagram(scene, numbered=True, clear_fronts=True)
+        svg = diagram(scene, numbered=True, clear_fronts=True, annotation_version=LEGACY_PRESENTATION_VERSION)
         stand = inspect_scene(scene, svg)['objects'][2]
         self.assertEqual(stand['status'], 'unmarked')
         deltas = {d['bedNumber']: d['degrees'] for d in stand['bedHeadingDifferences']}

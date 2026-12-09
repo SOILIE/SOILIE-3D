@@ -3,7 +3,10 @@ from itertools import combinations
 import math
 
 from serverless.benchmark.geometry import Box, furniture
-from serverless.benchmark.review_annotations import presentation_label, functional_front, FRONT_MEANINGS
+from serverless.benchmark.review_annotations import (
+    presentation_label, functional_front, FRONT_MEANINGS, annotation_direction, annotation_meaning,
+    includes_placement_headings,
+)
 
 
 def ordered_objects(scene):
@@ -11,7 +14,8 @@ def ordered_objects(scene):
                   key=lambda pair: (presentation_label(pair[0]['label']), tuple(pair[1].points.mean(axis=0))))
 
 
-def inventory(scene):
+def inventory(scene, *, annotation_version=None):
+    placement_headings = includes_placement_headings(annotation_version)
     objects, volumes = [], {}
     for index, (item, box) in enumerate(ordered_objects(scene), 1):
         key = str(index)
@@ -21,6 +25,12 @@ def inventory(scene):
             raise ValueError('Positive finite box volume required')
         objects.append({'id': key, 'category': label,
                         'front': FRONT_MEANINGS[label] if front is not None else None})
+        if placement_headings:
+            # A saved placement heading can be scored without claiming a drawer
+            # or access face. Historical callers retain their exact inventory.
+            direction = annotation_direction(scene, item, annotation_version=annotation_version)
+            objects[-1]['direction'] = annotation_meaning(item, annotation_version=annotation_version) if direction is not None else None
+            objects[-1]['directionKind'] = ('placement_heading' if label == 'nightstand' else 'functional_front') if direction is not None else None
         volumes[key] = box.volume
     if not 2 <= len(objects) <= 9:
         raise ValueError('Numbered pilot panels support 2-9 furniture objects')

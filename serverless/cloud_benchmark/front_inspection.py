@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 
 from serverless.benchmark.geometry import room_regions
 from serverless.benchmark.numbered_evidence import ordered_objects
-from serverless.benchmark.review_annotations import FRONT_MEANINGS, presentation_label
+from serverless.benchmark.review_annotations import annotation_meaning, presentation_label, includes_placement_headings
 from serverless.cloud_benchmark import front_infinigen, front_layoutgpt, front_soilie
 
 SOURCES = {'soilie': front_soilie, 'infinigen_controlled': front_infinigen, 'layoutgpt': front_layoutgpt}
@@ -16,10 +16,19 @@ VIEWS = {
     'oblique': (354, lambda x, y, z: ((x-y)/math.sqrt(2), (x+y)/math.sqrt(8)-z*math.sqrt(3)/2)),
     'birdseye': (674, lambda x, y, z: ((x-y)/math.sqrt(2), (x+y)*math.sqrt(3/8)-z/2)),
 }
+OPPOSITE_VIEWS = {
+    'plan': VIEWS['plan'],
+    'oblique1': VIEWS['oblique'],
+    'oblique2': (674, lambda x, y, z: ((y-x)/math.sqrt(2), -(x+y)/math.sqrt(8)-z*math.sqrt(3)/2)),
+}
+VIEW_LABELS = {'plan': 'Plan View', 'oblique': 'Oblique View', 'birdseye': "3D Bird's-eye View",
+               'oblique1': 'Oblique View 1', 'oblique2': 'Oblique View 2'}
 
 
 def _drawing(xml, keys):
     root = ET.fromstring(xml)
+    annotation_version = root.get('data-annotation-version')
+    cameras = OPPOSITE_VIEWS if includes_placement_headings(annotation_version) else VIEWS
     labels = [(n.get('data-key'), n.text) for n in root.iter() if 'data-key' in n.attrib]
     if labels != [(k, f'{k}. {v}') for k, v in keys.items()]:
         raise ValueError('Frozen drawing and source object keys disagree')
@@ -28,7 +37,7 @@ def _drawing(xml, keys):
         view = layer.get('data-front-layer')
         if view is None:
             continue
-        if view not in VIEWS or view in views:
+        if view not in cameras or view in views:
             raise ValueError('Unexpected or repeated drawing view')
         arrows = views[view] = {}
         for node in layer:
@@ -41,22 +50,31 @@ def _drawing(xml, keys):
             if not all(map(math.isfinite, line)) or line[:2] == line[2:]:
                 raise ValueError('Invalid drawing arrow')
             arrows[key] = line
-    if views.keys() != VIEWS.keys():
+    if views.keys() != cameras.keys():
         raise ValueError('Missing drawing views')
-    return views
+    return views, annotation_version, cameras
 
 
-def _view_frames(scene, objects):
+def _view_frames(scene, objects, cameras=VIEWS):
     floor = scene['room']['floorZ']
     points = [(x, y, floor) for r in room_regions(scene['room']) for x, y in r['polygon']]
     points.extend(p for _, box in objects for p in box.points)
-    frames = {}
-    for view, (top, project) in VIEWS.items():
+    extents = {}
+    for view, (top, project) in cameras.items():
         xs, ys = zip(*(project(*point) for point in points))
         w, h = max(xs)-min(xs), max(ys)-min(ys)
         scale = min(610/max(w, 1e-9), 235/max(h, 1e-9))
-        frames[view] = (scale, (720-w*scale)/2-min(xs)*scale,
-                        top+26+(235-h*scale)/2-min(ys)*scale)
+        extents[view] = (min(xs), min(ys), w, h, scale)
+    # Opposite views share the limiting zoom while retaining separate centering.
+    # Legacy archived cameras keep their original independent fits.
+    shared = min(extents[name][4] for name in ('oblique1', 'oblique2')) if 'oblique1' in cameras else None
+    frames = {}
+    for view, (top, _) in cameras.items():
+        xmin, ymin, w, h, scale = extents[view]
+        if view in ('oblique1', 'oblique2'):
+            scale = shared
+        frames[view] = (scale, (720-w*scale)/2-xmin*scale,
+                        top+26+(235-h*scale)/2-ymin*scale)
     return frames
 
 
@@ -69,11 +87,11 @@ def _angle(v, w):
 def inspect_scene(scene, svg):
     objects = ordered_objects(scene)
     keys = {str(i): presentation_label(item['label']) for i, (item, _) in enumerate(objects, 1)}
-    drawings = _drawing(svg, keys)
-    frames = _view_frames(scene, objects)
+    drawings, annotation_version, cameras = _drawing(svg, keys)
+    frames = _view_frames(scene, objects, cameras)
     result = []
     for key, (item, box) in zip(keys, objects):
-        meaning = FRONT_MEANINGS.get(keys[key])
+        meaning = annotation_meaning(item, annotation_version=annotation_version)
         row = {'number': key, 'label': keys[key], 'sourceId': item['id'], 'meaning': meaning,
                'planVector': None, 'checks': {}}
         result.append(row)
@@ -91,6 +109,13 @@ def inspect_scene(scene, svg):
                 row.update(source)
             continue
         evidence = SOURCES[scene['model']].source_evidence(scene, item)
+        if keys[key] == 'nightstand':
+            # Independent saved pose is enough for a placement comparison; it
+            # does not verify a functional front or invent a drawer/access side.
+            axis = evidence.get('rendererAxis')
+            if axis is not None:
+                evidence = dict(evidence, vector=axis['vector'], basis=axis['basis'])
+            row['directionKind'] = 'placement_heading'
         row.update(evidence)
         # A native observation can carry the real positions of individual parts.
         # Draw those measured locations on the footprint in the same top-down frame.
@@ -105,20 +130,29 @@ def inspect_scene(scene, svg):
                                    or math.hypot(*vector) < 1e-9):
             raise ValueError('Invalid generator heading')
         cx, cy, cz = map(float, box.points.mean(axis=0))
-        for view in present:
+        for view in cameras:
+            project = cameras[view][1]
+            source = None if vector is None else project(*vector, 0)
+            # Both vectors use image up as positive Y, allowing the gallery to
+            # display a separate source/sheet comparison for every camera.
+            check = {'viewLabel': VIEW_LABELS[view], 'scalePixelsPerUnit': frames[view][0],
+                     'sourceVector': None if source is None else [source[0], -source[1]],
+                     'sheetVector': None, 'angleDegrees': None, 'originPixels': None}
+            row['checks'][view] = check
+            if view not in present:
+                continue
             x1, y1, x2, y2 = drawings[view][key]
             line = (x2-x1, y2-y1)
-            project = VIEWS[view][1]
             scale, ox, oy = frames[view]
             px, py = project(cx, cy, scene['room']['floorZ'] if view == 'plan' else cz)
             origin_delta = math.dist((x1, y1), (px*scale+ox, py*scale+oy))
-            delta = None if vector is None else _angle(line, project(*vector, 0))
-            row['checks'][view] = {'angleDegrees': delta, 'originPixels': origin_delta}
+            delta = None if source is None else _angle(line, source)
+            check.update(sheetVector=[line[0], -line[1]], angleDegrees=delta, originPixels=origin_delta)
             if view == 'plan':
                 length = math.hypot(*line)
                 row['planVector'] = [line[0]/length, -line[1]/length]
         # Coordinates in the sealed SVG are rounded to hundredths of a pixel.
-        if len(present) != len(VIEWS):
+        if len(present) != len(cameras):
             row['status'] = 'missing arrow'
         elif any(c['originPixels'] > .05 or (c['angleDegrees'] or 0) > .1 for c in row['checks'].values()):
             row['status'] = 'drawing differs'

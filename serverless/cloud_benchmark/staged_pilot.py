@@ -167,6 +167,7 @@ def prepare(source, output, version=VERSION, previous=None, review_config=None):
     if structured:
         from serverless.benchmark.numbered_evidence import inventory
         from serverless.benchmark.stimuli import diagram
+        from serverless.benchmark.review_annotations import LEGACY_PRESENTATION_VERSION
         scenes_path = source / 'source-scenes.json'
         scene_source = read(scenes_path)
         scenes = {row['id']: row for row in scene_source['scenes']}
@@ -178,7 +179,7 @@ def prepare(source, output, version=VERSION, previous=None, review_config=None):
                 scene = scenes[evidence[role + 'Scene']]
                 if digest(scene) != evidence[role + 'Digest']:
                     raise ValueError('Scene geometry/provenance changed since pair selection')
-                content = diagram(scene, numbered=True).encode('utf-8')
+                content = diagram(scene, numbered=True, annotation_version=LEGACY_PRESENTATION_VERSION).encode('utf-8')
                 url = '/benchmarks/stimuli/' + digest(content)[:24] + '.svg'
                 target = output / 'source-images' / Path(url).name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -272,7 +273,7 @@ def load_frozen(root):
 
 
 def validate_answer(answer, version=VERSION, evidence=None, profile=None):
-    if version in ('functional-use-v2', 'functional-use-v3', 'functional-use-v4'):
+    if version in ('functional-use-v2', 'functional-use-v3', 'functional-use-v4', 'functional-use-v5'):
         from serverless.study.structured_rubric import validate_observations
         if not isinstance(answer, dict) or set(answer) != set(SCHEMA['required']) | {'observations'}:
             raise ValueError('Invalid structured response fields')
