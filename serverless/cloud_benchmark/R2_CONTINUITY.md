@@ -72,7 +72,8 @@ the same launcher with `--prepare`. Use `--prepare --help` for the paths to the
 cohort manifest, baseline runtime, corrected renderer, Blender and Python.
 Preparation checks their source files before creating the private overlays.
 
-Watch the distinct room count, pair coverage and four original timing groups
+Watch pair coverage for each baseline and room type (120 pairs per condition),
+and the distinct SOILIE rooms used in those pairs by local or Lambda generation,
 with `./scripts/Watch-PublicationRenders.ps1` or
 `bash scripts/Watch-PublicationRenders.sh`. Add `--once` for a snapshot.
 

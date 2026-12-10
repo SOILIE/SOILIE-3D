@@ -9,6 +9,7 @@ STATE = ROOT / '.codex/publication-render-supplement-20261210'
 PROTOCOL = '97264c15393835e6cdedac5a9770c7f46b78ec7e8ef131351ffc41e6f19147e8'
 SEALED = 'f22923725aac9f87a5cacddc7f492dc3645c4ea9cedd857f59634eb216a218c1'
 EXTRA = 'soilie-local-common-targeted-0034'
+COMPARISONS = {'set-a': 'LayoutGPT', 'set-b': 'Infinigen'}
 
 
 def corrected_progress(status_path, status):
@@ -46,10 +47,21 @@ def corrected_progress(status_path, status):
         if worker['selectionSha256'] != doc['selectionSha256'] or not set(worker['completed']) <= {EXTRA}:
             raise ValueError('Supplemental display scope differs')
         done.update(worker['completed'])
+    conditions = {f'{baseline} {kind}': {'done': 0, 'total': 0}
+                  for baseline in COMPARISONS.values() for kind in ('bedroom', 'living room')}
     for sid, row in rows.items():
         groups[row['group']]['total'] += 1
         groups[row['group']]['done'] += int(sid in done)
+        kind = row['group'].split('/')[1].replace('_', ' ')
+        for pair_id in row['pairIds']:
+            baseline = COMPARISONS[pair_id.split(':', 1)[0]]
+            condition = conditions[f'{baseline} {kind}']
+            condition['total'] += 1
+            condition['done'] += int(sid in done)
+    if any(condition['total'] != 120 for condition in conditions.values()):
+        raise ValueError('Corrected publication pair counts differ by condition')
     result = dict(status, rooms=len(rows), pairs=len(pair_ids), groups=groups,
+                  pairConditions=conditions,
                   completed=sorted(done), coveredPairs=sum(len(rows[sid]['pairIds']) for sid in done),
                   originalSelectionSha256=status['selectionSha256'], selectionSha256=doc['selectionSha256'],
                   supplementPhase=supervisor['phase'])

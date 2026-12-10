@@ -30,20 +30,25 @@ def render(status, columns=100):
         raise ValueError('Invalid completed or failed entries')
     width = max(5, min(24, columns - 42))
     rows = ['SOILIE publication renders',
-            f"Rooms   {bar(len(completed), status['rooms'], width)}",
-            f"Pairs   {bar(status['coveredPairs'], status['pairs'], width)}"]
+            f"Distinct SOILIE rooms {bar(len(completed), status['rooms'], width)}",
+            f"Review pairs covered  {bar(status['coveredPairs'], status['pairs'], width)}"]
+    if status.get('pairConditions'):
+        rows.append('Review pairs covered by comparison')
+        for label, item in status['pairConditions'].items():
+            rows.append(f"{label:<22} {bar(item['done'], item['total'], width)}")
+    rows.append('Distinct SOILIE rooms by generation platform')
     for group in GROUPS:
         item = status['groups'][group]
         rows.append(f"{group:<19} {bar(item['done'], item['total'], width)}")
-    rows.extend([f"Phase: {status['phase']}", f"Active: {status.get('active') or '-'}",
-                 f"Failed: {len(failed)}", f"Updated: {status['updatedAt']}"])
+    rows.extend([f"Phase: {status['phase']}", f"Active: {status.get('active') or '-'}"])
+    if 'sourceFrames' in status:
+        frames, total = status['sourceFrames']
+        rows.append(f"Source frames       {bar(frames, total, width)}")
+    rows.extend([f"Failed: {len(failed)}", f"Phase updated: {status['updatedAt']}"])
     if 'reverifiedRooms' in status:
         rows.append(f"Reverified this run: {status['reverifiedRooms']} rooms")
     if 'supplementPhase' in status:
         rows.append(f"Supplement: {status['supplementPhase']}")
-    if 'sourceFrames' in status:
-        frames, total = status['sourceFrames']
-        rows.insert(9, f"Source frames       {bar(frames, total, width)}")
     if failed:
         rows.extend(f"  {name}: {reason}" for name, reason in sorted(failed.items()))
     return '\n'.join(row[:max(1, columns - 1)] for row in rows)
@@ -117,14 +122,17 @@ def confirmed_progress(status, evidence):
 
 
 def color_bars(message):
-    colors = (36, 35, 32, 32, 34, 34)
     lines = message.splitlines()
-    for index, color in enumerate(colors, start=1):
-        if index >= len(lines):
-            break
-        line = lines[index]
+    for index, line in enumerate(lines):
         start, end = line.find('['), line.find(']')
         if start >= 0 and end > start:
+            color = 36
+            if line.startswith(('Review', 'LayoutGPT', 'Infinigen')):
+                color = 35
+            elif line.startswith('local/'):
+                color = 32
+            elif line.startswith('lambda/'):
+                color = 34
             lines[index] = f'{line[:start]}\x1b[{color}m{line[start:end + 1]}\x1b[0m{line[end + 1:]}'
     return '\n'.join(lines)
 

@@ -192,10 +192,15 @@ class CorrectedProgressTests(unittest.TestCase):
             original.mkdir()
             state = root / progress.STATE.name
             state.mkdir()
-            rows = [{'sceneId': 'room' + str(i), 'group': 'local/bedroom',
-                     'pairIds': ['pair' + str(i)] + (['second' + str(i)] if i < 94 else [])}
-                    for i in range(385)]
-            rows.append({'sceneId': progress.EXTRA, 'group': 'local/bedroom', 'pairIds': ['extra-pair']})
+            rows = []
+            for kind, distinct in (('bedroom', 165), ('living_room', 221)):
+                for i in range(distinct):
+                    sid = f'{kind}-{i}'
+                    pairs = [f'set-a:{sid}'] if i < 120 else []
+                    if i >= distinct - 120:
+                        pairs.append(f'set-b:{sid}')
+                    rows.append({'sceneId': progress.EXTRA if sid == 'bedroom-164' else sid,
+                                 'group': 'local/' + kind, 'pairIds': pairs})
             doc = {'protocolSha256': progress.PROTOCOL, 'sealedManifestSha256': progress.SEALED,
                    'originalSelectionSha256': 'old', 'selectionSha256': 'new',
                    'additionalRoomIds': [progress.EXTRA], 'rooms': rows}
@@ -206,12 +211,17 @@ class CorrectedProgressTests(unittest.TestCase):
             (state / 'status.json').write_text(json.dumps({'selectionSha256': 'new',
                 'completed': [progress.EXTRA], 'active': progress.EXTRA, 'phase': 'rendering',
                 'failed': {}, 'updatedAt': 'fresh'}))
-            status = {'selectionSha256': 'old', 'completed': ['room0', 'room0'], 'coveredPairs': 999,
+            status = {'selectionSha256': 'old', 'completed': ['bedroom-60', 'bedroom-60'], 'coveredPairs': 999,
                       'phase': 'complete', 'active': None}
             with patch.object(progress, 'ORIGINAL', original):
                 result = progress.corrected_progress(original / 'status.json', status)
                 self.assertEqual((result['rooms'], result['pairs'], result['coveredPairs']), (386, 480, 3))
                 self.assertEqual(len(result['completed']), 2)
+                self.assertEqual(result['pairConditions'], {
+                    'LayoutGPT bedroom': {'done': 1, 'total': 120},
+                    'LayoutGPT living room': {'done': 0, 'total': 120},
+                    'Infinigen bedroom': {'done': 2, 'total': 120},
+                    'Infinigen living room': {'done': 0, 'total': 120}})
                 self.assertEqual(result['stagingRoot'], str(state / 'staging'))
                 self.assertEqual(result['phase'], 'rendering')
                 self.assertEqual(result['updatedAt'], 'fresh')
