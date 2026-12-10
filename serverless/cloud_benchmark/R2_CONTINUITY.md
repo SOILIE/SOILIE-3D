@@ -274,13 +274,14 @@ Scroll through one card per pair, use the left and right arrows, or enter a pair
 
 The strip above the packet names the generator on each side in the current order. **Check directions** opens the original plan and an operator record for each numbered object. The source and sheet bearings use clockwise degrees from the top of the plan. The check compares arrow origins and directions in all three views. [Front conventions and evidence](../benchmark/FRONT_CONVENTIONS.md)
 
-Open **Reviewer prompts** and choose a reviewer to read their exact system
-prompt, review instructions, evidence instructions and required response format.
-Every reviewer sees the same five dimension definitions before their assignment.
-Select a Size reviewer and a room pair to inspect the object dimensions in metres,
-volumes in cubic metres, and pairwise ratios in that reviewer's assigned side order.
-Expand **Exact message for a room pair** to see the complete message with the
-evidence in that reviewer's assigned A/B order. All ten reviewers and all 480
+Open **Reviewer prompts** and select a reviewer and pair. The packet text starts
+with general instructions, introduces all five dimensions, and gives the reviewer
+their assignment. Instructions for reading the case evidence come next, followed
+by the evidence as JSON and the required response format. Size reviewers receive
+dimensions, volumes and ratios inside that JSON. The gallery also formats them
+as tables for inspection. **Exact message for a room pair** shows the complete
+prompt text. Expand **Room-pair image (PNG)** to see the image delivered after
+the text in the reviewer's assigned A/B order. All ten reviewers and all 480
 pairs are available. Returning to **Pair packets** restores the selected pair,
 filters and A/B order.
 

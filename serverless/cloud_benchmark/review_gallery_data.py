@@ -270,18 +270,16 @@ class Gallery:
             return self.message(pair_id, order, profile)
 
     def reviewer_reference(self, reviewer_id, pair_id):
-        """Return the size evidence in this reviewer's assigned side order."""
+        """Return the frozen case evidence in this reviewer's allocated side order."""
         with self._lock:
-            _, profile, row = self._reviewer_assignment(reviewer_id, pair_id)
-            if profile != 'proportions':
-                return {'applicable': False}
+            order, _, row = self._reviewer_assignment(reviewer_id, pair_id)
             evidence = row.get('evidence')
             if evidence is None:
-                return {'applicable': True, 'evidence': None}
+                return {'order': order, 'evidence': None}
             if digest(evidence) != row.get('evidenceSha256'):
                 raise ValueError('Gallery case evidence checksum differs')
-            # Read the frozen measurements so the tables and exact message agree.
-            return {'applicable': True, 'evidenceSha256': row['evidenceSha256'], 'evidence': evidence}
+            # Return the frozen payload unchanged so operator views and delivery agree.
+            return {'order': order, 'evidence': evidence, 'evidenceSha256': row['evidenceSha256']}
 
     def fronts(self, pair_id, order):
         """Unblind one pair for the operator. Judge delivery never calls this method."""

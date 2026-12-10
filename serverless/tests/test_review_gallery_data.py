@@ -215,9 +215,12 @@ class GalleryTests(unittest.TestCase):
         gallery._protocol = protocol, rows, by_id
         self.assertEqual(catalog, gallery.reviewer_prompts()['referenceCatalog'])
         pair = gallery.pairs[0]['id']
+        order_reviewers = {}
         for (order, profile), key in gallery._rooms[pair][0].items():
             row = rows[key]
+            order_reviewers.setdefault(profile, {})[order] = row['reviewerId']
             result = gallery.reviewer_reference(row['reviewerId'], pair)
+            self.assertEqual(order, result['order'])
             if profile == 'proportions':
                 self.assertEqual(row['evidence'], result['evidence'])
                 self.assertEqual(row['evidenceSha256'], result['evidenceSha256'])
@@ -228,7 +231,15 @@ class GalleryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'evidence checksum'):
                     gallery.reviewer_reference(row['reviewerId'], pair)
             else:
-                self.assertEqual({'applicable': False}, result)
+                self.assertEqual(row.get('evidence'), result['evidence'])
+                if row.get('evidence') is None:
+                    self.assertEqual({'order': order, 'evidence': None}, result)
+                else:
+                    self.assertEqual(row['evidenceSha256'], result['evidenceSha256'])
+                    self.assertEqual(digest(row['evidence']), result['evidenceSha256'])
+        for reviewers_for_profile in order_reviewers.values():
+            self.assertEqual({0, 1}, set(reviewers_for_profile))
+            self.assertNotEqual(reviewers_for_profile[0], reviewers_for_profile[1])
         catalog['products'][0]['dimensionsIn'][0] = 99
         with self.assertRaisesRegex(ValueError, 'catalog checksum'):
             gallery.reviewer_prompts()

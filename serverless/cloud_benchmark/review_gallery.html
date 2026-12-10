@@ -40,6 +40,7 @@
     .prompt-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; margin: 12px 0 0; }
     .prompt-card .field { margin: 14px 0 6px; }
     .prompt-card select { min-width: 0; }
+    #prompt-attachment-image { max-width: 100%; height: auto; }
     .size-columns > section { margin-top: 20px; }
     .size-columns table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
     .size-columns th, .size-columns td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
@@ -161,28 +162,37 @@
           <select id="prompt-reviewer"></select>
           <label class="field"><span>Room pair</span><select id="prompt-pair" aria-label="Room pair for reviewer evidence and exact message"></select></label>
         </div>
-        <section id="prompt-size" class="prompt-card" hidden>
-          <h2 id="prompt-size-heading">Size evidence</h2>
-          <p id="prompt-size-description">Exact evidence for the selected reviewer's assigned side order.</p>
-          <div id="prompt-size-tables" class="size-columns"></div>
-          <div id="prompt-catalog" hidden>
-            <h2>Relative size reference catalog</h2>
-            <p>The historical reviewer received the product IDs and ratios matching this room. Expand the catalog to inspect the original product dimensions and sources.</p>
-            <details><summary>Full catalog, dimensions and recorded sources</summary><pre id="prompt-catalog-full"></pre></details>
+        <section class="prompt-card"><h2>General reviewer instructions</h2><pre id="prompt-system"></pre></section>
+        <section class="prompt-card"><h2>Review instructions</h2><pre id="prompt-instructions"></pre></section>
+        <section class="prompt-card">
+          <h2>Case evidence</h2>
+          <div id="prompt-evidence-details"><pre id="prompt-evidence"></pre></div>
+          <div id="prompt-size" hidden>
+            <h3 id="prompt-size-heading">Size evidence</h3>
+            <p>The reviewer receives these measurements as JSON in the prompt. The tables show the same values.</p>
+            <div id="prompt-size-tables" class="size-columns"></div>
+            <div id="prompt-catalog" hidden>
+              <h3>Relative size reference catalog</h3>
+              <p>The historical reviewer received the product IDs and ratios matching this room. Expand the catalog to inspect the original product dimensions and sources.</p>
+              <details><summary>Full catalog, dimensions and recorded sources</summary><pre id="prompt-catalog-full"></pre></details>
+            </div>
           </div>
-          <details><summary>Exact recorded case evidence</summary><pre id="prompt-reference" tabindex="0"></pre></details>
+          <details><summary>Case evidence as JSON</summary><pre id="prompt-reference" tabindex="0"></pre></details>
           <p id="prompt-reference-status" role="status"></p>
-          <button id="prompt-reference-retry" hidden>Retry size evidence</button>
+          <button id="prompt-reference-retry" hidden>Retry case evidence</button>
         </section>
+        <details class="prompt-card"><summary>Required response format</summary><pre id="prompt-schema"></pre></details>
         <details id="prompt-delivery" class="prompt-card">
           <summary>Exact message for a room pair</summary>
           <pre id="prompt-message" tabindex="0"></pre>
           <button id="prompt-message-retry" hidden>Retry message</button>
         </details>
-        <section class="prompt-card"><h2>System prompt</h2><pre id="prompt-system"></pre></section>
-        <section class="prompt-card"><h2>Review instructions</h2><pre id="prompt-instructions"></pre></section>
-        <details class="prompt-card" id="prompt-evidence-details"><summary>Instructions for reading case evidence</summary><pre id="prompt-evidence"></pre></details>
-        <details class="prompt-card"><summary>Required response format</summary><pre id="prompt-schema"></pre></details>
+        <details id="prompt-attachment" class="prompt-card">
+          <summary>Room-pair image (PNG)</summary>
+          <p>The reviewer receives this image after the prompt text.</p>
+          <img id="prompt-attachment-image" hidden alt="Room-pair sheet in the selected reviewer's left and right order">
+          <span id="prompt-attachment-status" role="status"></span>
+        </details>
       </div>
     </section>
   </main>
@@ -220,6 +230,7 @@
     const initial = new URLSearchParams(location.hash.slice(1));
     const state = { pairs: [], filtered: [], current: 0, order: initial.get('order') === '1' ? 1 : 0, cards: new Map(), stride: 1, loaded: false, closed: false, textPair: null, textRequest: null };
     let activeTab = 'pairs', promptData, loadingPrompts = false, deliveryRequest, referenceRequest;
+    let reviewerImageUrl;
     let frame = 0;
     let layoutWidth = 0;
     const gap = 16;
@@ -620,10 +631,11 @@
           $('prompt-pair').value = state.filtered[state.current].id;
         }
         loadPromptIndex();
-        if (promptData) { loadReviewerMessage(); loadReviewerReference(); }
+        if (promptData) loadReviewerPair();
       } else {
         deliveryRequest?.abort();
         referenceRequest?.abort();
+        updateReviewerImage();
         layout(false);
         goTo(state.current);
       }
@@ -677,38 +689,58 @@
       }
     }
 
+    function updateReviewerImage() {
+      const img = $('prompt-attachment-image');
+      const url = activeTab === 'prompts' && $('prompt-attachment').open && reviewerImageUrl;
+      if (!url) {
+        img.hidden = true;
+        img.removeAttribute('src');
+        return;
+      }
+      if (img.getAttribute('src') !== url) {
+        img.hidden = true;
+        $('prompt-attachment-status').textContent = 'Loading room-pair image…';
+        img.src = url;
+      }
+    }
+
     async function loadReviewerReference() {
       referenceRequest?.abort();
-      const reviewer = promptData?.reviewers.find(row => row.reviewerId === $('prompt-reviewer').value);
-      if (activeTab !== 'prompts' || reviewer?.profile !== 'proportions') return;
+      reviewerImageUrl = undefined;
+      $('prompt-attachment-status').textContent = 'Loading reviewer assignment…';
+      updateReviewerImage();
+      const reviewer = $('prompt-reviewer').value;
       const pair = $('prompt-pair').value;
-      if (!pair) return;
+      if (activeTab !== 'prompts' || !pair || !reviewer) return;
       const request = new AbortController();
       referenceRequest = request;
       const target = $('prompt-reference');
       target.textContent = '';
       renderSizeEvidence(null);
-      $('prompt-reference-status').textContent = 'Loading exact size evidence…';
+      $('prompt-reference-status').textContent = 'Loading case evidence…';
       target.setAttribute('aria-busy', 'true');
       $('prompt-reference-retry').hidden = true;
       try {
-        const response = await fetch(`api/reviewer-reference/${encodeURIComponent(reviewer.reviewerId)}/${encodeURIComponent(pair)}`,
+        const response = await fetch(`api/reviewer-reference/${encodeURIComponent(reviewer)}/${encodeURIComponent(pair)}`,
           { signal: request.signal, cache: 'no-store' });
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (!request.signal.aborted) {
+          if (data.order !== 0 && data.order !== 1) throw new Error('Unknown presentation order');
+          // Pair browsing has an independent swap control. Always use the order
+          // pinned to this reviewer when displaying their attachment.
+          reviewerImageUrl = `api/image/${encodeURIComponent(pair)}/${data.order}`;
+          updateReviewerImage();
           target.textContent = data.evidence == null ? '' : JSON.stringify(data.evidence, null, 2);
           $('prompt-reference-status').textContent = data.evidence == null
-            ? 'No size evidence was recorded in this frozen delivery.' : '';
-          $('prompt-size-description').textContent = data.evidence?.left?.boxVolumesM3
-            ? "The reviewer judges each object's physical size and compares each pair's volumes. The ratio divides the first object's box volume by the second's."
-            : "Exact historical evidence for the selected reviewer's assigned side order, preserved as recorded.";
+            ? 'This message contains no case evidence.' : '';
           $('prompt-size-heading').textContent = data.evidence?.left?.boxVolumesM3 ? 'Size evidence' : 'Relative size evidence';
           renderSizeEvidence(data.evidence);
         }
       } catch {
         if (!request.signal.aborted) {
-          $('prompt-reference-status').textContent = 'Could not verify the case-specific size evidence.';
+          $('prompt-reference-status').textContent = 'Could not verify this reviewer’s case evidence.';
+          $('prompt-attachment-status').textContent = 'Retry case evidence to load the assigned image.';
           $('prompt-reference-retry').hidden = false;
         }
       } finally {
@@ -742,15 +774,19 @@
       }
     }
 
+    function loadReviewerPair() {
+      loadReviewerReference();
+      loadReviewerMessage();
+    }
+
     function showReviewer() {
       const reviewer = promptData.reviewers.find(row => row.reviewerId === $('prompt-reviewer').value);
       $('prompt-system').textContent = reviewer.systemPrompt;
       $('prompt-instructions').textContent = reviewer.reviewPrompt;
       $('prompt-size').hidden = reviewer.profile !== 'proportions';
       $('prompt-catalog').hidden = promptData.referenceCatalog == null;
-      loadReviewerReference();
       updateReference(state.filtered[state.current]);
-      loadReviewerMessage();
+      loadReviewerPair();
     }
 
     async function loadPromptIndex() {
@@ -821,7 +857,7 @@
         state.loaded = true;
         applyFilters(initial.get('pair'));
         populatePromptPairs();
-        if (activeTab === 'prompts') loadReviewerMessage();
+        if (activeTab === 'prompts' && promptData) loadReviewerPair();
         fetch('api/sides', { cache: 'no-store' }).then(r => {
           if (!r.ok) throw new Error();
           return r.json();
@@ -848,8 +884,19 @@
       $(next + '-tab').focus();
     };
     $('prompt-reviewer').onchange = showReviewer;
+    $('prompt-attachment').ontoggle = updateReviewerImage;
+    $('prompt-attachment-image').onload = function () {
+      if (this.getAttribute('src') !== reviewerImageUrl) return;
+      this.hidden = false;
+      $('prompt-attachment-status').textContent = '';
+    };
+    $('prompt-attachment-image').onerror = function () {
+      if (this.getAttribute('src') !== reviewerImageUrl) return;
+      this.hidden = true;
+      $('prompt-attachment-status').textContent = 'Could not load this image. Close and reopen this section to retry.';
+    };
     $('prompt-reference-retry').onclick = loadReviewerReference;
-    $('prompt-pair').onchange = () => { loadReviewerReference(); loadReviewerMessage(); };
+    $('prompt-pair').onchange = loadReviewerPair;
     $('prompt-delivery').ontoggle = $('prompt-message-retry').onclick = loadReviewerMessage;
     $('next').onclick = () => goTo(state.current + 1);
     $('jump').addEventListener('change', () => {

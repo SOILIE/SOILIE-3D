@@ -27,12 +27,18 @@ const completeMessage = (reviewer, pair) => `Complete message for ${reviewer}\nP
 const catalog = { version: 'frozen-catalog', scope: 'Illustrative only, not size limits.', products: [
   { id: 'sample-table', category: 'table', dimensionsIn: [20, 30, 40], source: 'https://example.invalid/source' },
 ] };
-const caseEvidence = (reviewer, pair) => ({ left: { objects: [{ id: '1', category: 'table' }],
-  boxVolumesM3: { '1': 0.24 }, boxDimensionsM: { '1': { horizontalLong: 1.2, horizontalShort: .4, height: .5 } },
-  volumeRatios: [{ objects: ['1', '2'], ratio: 1.5 }] },
-  right: { objects: [{ id: '2', category: 'chair' }], boxVolumesM3: { '2': 0.16 },
-    boxDimensionsM: { '2': { horizontalLong: .5, horizontalShort: .4, height: .8 } }, volumeRatios: [] },
-  fixtureIdentity: `${reviewer}/${pair}` });
+const caseEvidence = (reviewer, pair, order) => {
+  const objects = [
+    { id: '1', category: 'table', volume: 0.24, dimensions: { horizontalLong: 1.2, horizontalShort: .4, height: .5 } },
+    { id: '2', category: 'chair', volume: 0.16, dimensions: { horizontalLong: .5, horizontalShort: .4, height: .8 } },
+  ];
+  const [first, second] = order ? [...objects].reverse() : objects;
+  const side = object => ({ objects: [{ id: object.id, category: object.category }],
+    boxVolumesM3: { [object.id]: object.volume }, boxDimensionsM: { [object.id]: object.dimensions }, volumeRatios: [] });
+  const evidence = { order, left: side(first), right: side(second), fixtureIdentity: `${reviewer}/${pair}/${order}` };
+  if (!order) evidence.left.volumeRatios = [{ objects: ['1', '2'], ratio: 1.5 }];
+  return evidence;
+};
 let historicalCatalog = false;
 // Pixel content is immaterial here; the browser still loads and decodes an image.
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
@@ -49,7 +55,9 @@ const server = createServer((request, response) => {
     evidenceInstruction: 'Read only the supplied pair.', outputSchema: '{"winner":"left|right|tie"}' });
   else if (path.startsWith('/api/reviewer-reference/')) {
     const [, , , reviewer, pair] = path.split('/');
-    json({ applicable: true, evidence: caseEvidence(decodeURIComponent(reviewer), decodeURIComponent(pair)) });
+    const reviewerId = decodeURIComponent(reviewer);
+    const order = reviewerId.endsWith('-2') ? 1 : 0;
+    json({ order, evidence: caseEvidence(reviewerId, decodeURIComponent(pair), order) });
   }
   else if (path.startsWith('/api/reviewer-message/')) {
     const [, , , reviewer, pair] = path.split('/');
@@ -93,28 +101,62 @@ try {
     assert.equal(await page.locator('#prompts-tab').getAttribute('aria-selected'), 'true');
     await page.locator('#prompt-reviewer option').nth(9).waitFor({ state: 'attached' });
     assert.equal(await page.locator('#prompt-reviewer option').count(), 10);
+    assert.deepEqual(await page.evaluate(() => {
+      const selectors = ['#prompt-system', '#prompt-instructions', '#prompt-evidence', '#prompt-size-tables', '#prompt-reference',
+        '#prompt-schema', '#prompt-delivery', '#prompt-attachment'];
+      return selectors.map(selector => document.querySelector(selector)).sort((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1).map(node => '#' + node.id);
+    }), ['#prompt-system', '#prompt-instructions', '#prompt-evidence', '#prompt-size-tables', '#prompt-reference', '#prompt-schema', '#prompt-delivery', '#prompt-attachment'],
+    'Prompt content must follow the requested reviewer reading order');
+    await page.locator('#prompt-pair').selectOption('set-b:third');
+    await page.waitForFunction(() => document.querySelector('#prompt-reference')?.textContent.includes('fixtureIdentity'));
+    assert.equal(await page.locator('#prompt-attachment').evaluate(node => node.open), false);
+    assert.equal(await page.locator('#prompt-attachment-image').getAttribute('src'), null,
+      'The paired image must remain unloaded while its disclosure is closed');
     // Every profile's two reviewers must display their own exact saved strings.
     for (const reviewer of reviewers) {
       await page.locator('#prompt-reviewer').selectOption(reviewer.reviewerId);
       await textEquals('prompt-system', reviewer.systemPrompt);
       await textEquals('prompt-instructions', reviewer.reviewPrompt);
+      const expectedOrder = reviewer.reviewerId.endsWith('-2') ? 1 : 0;
+      await textEquals('prompt-reference', JSON.stringify(caseEvidence(reviewer.reviewerId, 'set-b:third', expectedOrder), null, 2));
       assert.equal(await page.locator('#prompt-size').isVisible(), reviewer.profile === 'proportions');
       assert.equal(await page.locator('#prompt-catalog').isVisible(), false);
     }
     for (const reviewer of reviewers.filter(row => row.profile === 'proportions')) {
       await page.locator('#prompt-reviewer').selectOption(reviewer.reviewerId);
       await page.locator('#prompt-pair').selectOption('set-b:third');
-      await textEquals('prompt-reference', JSON.stringify(caseEvidence(reviewer.reviewerId, 'set-b:third'), null, 2));
-      assert.equal(await page.getByRole('table', { name: 'left metric box sizes' }).innerText(), 'Object\tCategory\tLong span (m)\tShort span (m)\tPosed height (m)\tBox volume (m³)\n1\ttable\t1.2\t0.4\t0.5\t0.24');
-      assert.equal(await page.getByRole('table', { name: 'left observed volume ratios' }).innerText(), 'First / second object\tRatio\n1 / 2\t1.5');
-      assert.equal(await page.getByRole('table', { name: 'right metric box sizes' }).innerText(), 'Object\tCategory\tLong span (m)\tShort span (m)\tPosed height (m)\tBox volume (m³)\n2\tchair\t0.5\t0.4\t0.8\t0.16');
+      const expectedOrder = reviewer.reviewerId.endsWith('-2') ? 1 : 0;
+      await textEquals('prompt-reference', JSON.stringify(caseEvidence(reviewer.reviewerId, 'set-b:third', expectedOrder), null, 2));
+      const leftRow = expectedOrder ? '2\tchair\t0.5\t0.4\t0.8\t0.16' : '1\ttable\t1.2\t0.4\t0.5\t0.24';
+      const rightRow = expectedOrder ? '1\ttable\t1.2\t0.4\t0.5\t0.24' : '2\tchair\t0.5\t0.4\t0.8\t0.16';
+      assert.equal(await page.getByRole('table', { name: 'left metric box sizes' }).innerText(), `Object\tCategory\tLong span (m)\tShort span (m)\tPosed height (m)\tBox volume (m³)\n${leftRow}`);
+      assert.equal(await page.getByRole('table', { name: 'left observed volume ratios' }).innerText(), expectedOrder
+        ? 'First / second object\tRatio' : 'First / second object\tRatio\n1 / 2\t1.5');
+      assert.equal(await page.getByRole('table', { name: 'right metric box sizes' }).innerText(), `Object\tCategory\tLong span (m)\tShort span (m)\tPosed height (m)\tBox volume (m³)\n${rightRow}`);
       assert.equal(await page.locator('#prompt-size-heading').textContent(), 'Size evidence');
       assert.match(await page.locator('#prompt-reviewer option:checked').textContent(), /Size/);
       assert.equal(await page.locator('#prompts-view select').count(), 2, 'Reviewer and one shared pair selector expected');
     }
     assert.equal(await page.locator('#prompt-size').innerText().then(text => /catalog|normaliz|smallest/i.test(text)), false);
     assert.deepEqual(pairState(), preservedState, 'Catalog pair selection changed the viewed pair');
+    for (const reviewer of reviewers.slice(0, 2)) {
+      await page.locator('#prompt-reviewer').selectOption(reviewer.reviewerId);
+      const order = reviewer.reviewerId.endsWith('-2') ? 1 : 0;
+      await page.locator('#prompt-attachment > summary').click();
+      await page.waitForFunction(() => document.querySelector('#prompt-attachment-image')?.naturalWidth > 0);
+      assert.equal(new URL(await page.locator('#prompt-attachment-image').getAttribute('src'), url).pathname,
+        `/api/image/set-b%3Athird/${order}`);
+      await page.locator('#prompt-attachment > summary').click();
+      await page.waitForFunction(() => !document.querySelector('#prompt-attachment-image')?.hasAttribute('src'));
+      assert.equal(await page.locator('#prompt-attachment-image').getAttribute('src'), null,
+        'Closing the image disclosure must release its image');
+    }
+    const beforeMessage = requests.filter(path => path.startsWith('/api/reviewer-message/')).length;
     await page.locator('#prompt-reviewer').selectOption(reviewers.at(-1).reviewerId);
+    assert.equal(await page.locator('#prompt-delivery').evaluate(node => node.open), false);
+    assert.equal(requests.filter(path => path.startsWith('/api/reviewer-message/')).length, beforeMessage,
+      'Exact raw text should remain unopened and lazy');
     await page.locator('#prompt-delivery > summary').click();
     const reviewer = reviewers.at(-1).reviewerId;
     await page.locator('#prompt-pair').selectOption('set-b:third');
@@ -137,7 +179,7 @@ try {
     assert.deepEqual(pairState(), preservedState);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `Horizontal overflow at ${width}px`);
     await page.close();
-    console.log(`Reviewer prompts UI passed at ${width}px: 10 exact prompts, complete message, keyboard tabs, preserved pair/filter/order.`);
+    console.log(`Reviewer prompts UI passed at ${width}px: ordered prompt evidence for all profiles, both reviewer image orders, lazy disclosures, exact message and keyboard state.`);
   }
   historicalCatalog = true;
   const historical = await browser.newPage();

@@ -65,7 +65,7 @@ class PacketGalleryHTTPTests(unittest.TestCase):
         status, _, body = self.request(prefix + 'api/reviewer-message/reviewer-01/set-a%3Aexample')
         self.assertEqual((status, body), (200, b'Exact\nassembled message'))
         self.data.reviewer_message.assert_called_once_with('reviewer-01', 'set-a:example')
-        self.data.reviewer_reference.return_value = {'applicable': True, 'evidence': {'left': {'catalogPairExamples': []}}}
+        self.data.reviewer_reference.return_value = {'order': 1, 'evidence': None}
         status, headers, body = self.request(prefix + 'api/reviewer-reference/reviewer-01/set-a%3Aexample')
         self.assertEqual((status, json.loads(body)), (200, self.data.reviewer_reference.return_value))
         self.assertEqual(headers['Cache-Control'], 'no-store')
