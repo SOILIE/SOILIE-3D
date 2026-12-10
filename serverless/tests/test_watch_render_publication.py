@@ -42,6 +42,40 @@ class MonitorTests(unittest.TestCase):
         self.assertIn('lambda/living_room', output)
         self.assertIn('three: error', output)
 
+    def test_status_snapshot_accepts_windows_bom_after_reading_bytes(self):
+        path = Path('status.json')
+        value = status()
+        value['phase'] = 'verified'
+        with patch.object(Path, 'read_bytes', return_value=('\ufeff' + json.dumps(value)).encode('utf-8')):
+            self.assertEqual(watch.read_status(path), value)
+
+    def test_confirmed_archives_survive_reverification_without_double_counting(self):
+        value = status()
+        evidence = {'schemaVersion': 1, 'selectionSha256': 'abc', 'rooms': {
+            sid: {'group': 'local/bedroom', 'pairCount': 2,
+                  'receiptSha256': 'a' * 64, 'receiptKey': 'receipts/' + 'a' * 64 + '.json'}
+            for sid in ('one', 'archived')}}
+        display = watch.confirmed_progress(value, evidence)
+        self.assertEqual(display['reverifiedRooms'], 2)
+        self.assertEqual(len(display['completed']), 3)
+        self.assertEqual(display['coveredPairs'], 5)
+        self.assertEqual(display['groups']['local/bedroom']['done'], 2)
+        self.assertEqual(value, status())
+        self.assertIn('Reverified this run: 2 rooms', watch.render(display))
+        archived = {'schemaVersion': 1, 'selectionSha256': 'abc', 'displayOnly': True,
+                    'rooms': {'previous-run': {'group': 'local/bedroom', 'pairCount': 1,
+                                              'sourceSnapshotSha256': 'b' * 64}}}
+        again = watch.confirmed_progress(display, archived)
+        self.assertEqual(again['reverifiedRooms'], 2)
+        self.assertEqual(len(again['completed']), 4)
+
+    def test_confirmed_archives_require_same_selection_and_valid_receipt_refs(self):
+        value = status()
+        self.assertIs(watch.confirmed_progress(value, {'selectionSha256': 'different'}), value)
+        with self.assertRaises(ValueError):
+            watch.confirmed_progress(value, {'schemaVersion': 1, 'selectionSha256': 'abc',
+                                             'rooms': {'bad': {'receiptSha256': 'wrong'}}})
+
     def test_invalid_counts_and_duplicate_completions(self):
         value = status()
         value['completed'].append('two')

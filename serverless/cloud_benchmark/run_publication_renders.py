@@ -29,6 +29,18 @@ def write(path, value):
     temporary.replace(path)
 
 
+def write_display(path, value):
+    """Tolerate a Windows reader briefly blocking a display-only snapshot."""
+    for attempt in range(5):
+        try:
+            write(path, value)
+            return
+        except PermissionError:
+            if attempt < 4:
+                time.sleep(0.05 * 2 ** attempt)
+    print('Render status is temporarily locked; continuing with verified checkpoints.', file=sys.stderr)
+
+
 @contextmanager
 def controller_lock(state):
     # Children inherit this lock so a replacement controller cannot discard
@@ -49,17 +61,62 @@ def status(state, selection, done, failures, phase, active=None):
         group = groups.setdefault(label, {'done': 0, 'total': 0})
         group['total'] += 1
         group['done'] += int(scene_id in done)
-    write(state / 'status.json', {
+    value = {
         'selectionSha256': selection.digest, 'rooms': len(selection.rooms),
         'pairs': sum(map(len, selection.pairs.values())), 'completed': sorted(done),
         'coveredPairs': sum(len(selection.pairs[sid]) for sid in done),
         'groups': groups, 'failed': failures, 'phase': phase, 'active': active,
         'updatedAt': datetime.now(timezone.utc).isoformat(),
-    })
+    }
+    # Windows readers can briefly prevent an atomic replacement from WSL.
+    # This file drives the display only. Publication receipts and case ownership
+    # still use strict writes, and cloud verification alone decides completion.
+    write_display(state / 'status.json', value)
 
 
 def runtime_key(row):
     return row['segment'] + ('/corrected' if row.get('correction') else '')
+
+
+def retain_archived_progress(state, selection):
+    """Keep display history before startup revalidates every remote checkpoint.
+
+    IDs here never enter the render queue's done set. That set still requires
+    completed_receipt() to verify R2 files and catalog membership in this run.
+    """
+    archived = {}
+    warned = False
+    for name in ('confirmed-receipts.json', 'archived-progress.json', 'status.json'):
+        path = state / name
+        if not path.is_file():
+            continue
+        try:
+            raw = path.read_bytes()
+            value = json.loads(raw)
+            if not isinstance(value, dict):
+                raise ValueError('Invalid archived display document')
+            if value.get('selectionSha256') != selection.digest:
+                continue
+            ids = value.get('completed', []) if name == 'status.json' else value.get('rooms', {})
+            if (not isinstance(ids, (list, dict)) or any(not isinstance(sid, str) for sid in ids)
+                    or not set(ids) <= selection.rooms.keys()):
+                raise ValueError('Archived display rooms differ from selection')
+        except (OSError, ValueError, TypeError):
+            # Display history can be lost or partially written independently of
+            # immutable render checkpoints. Warn once, then reverify R2 as usual.
+            if not warned:
+                print('Ignoring unavailable archived render display; verifying remote checkpoints.', file=sys.stderr)
+                warned = True
+            continue
+        for sid in ids:
+            row = selection.rooms[sid]
+            archived[sid] = {'group': row['platform'] + '/' + row['roomType'],
+                             'pairCount': len(selection.pairs[sid]),
+                             'sourceSnapshotSha256': publication.sha(raw)}
+    if archived:
+        value = {'schemaVersion': 1, 'selectionSha256': selection.digest,
+                 'displayOnly': True, 'rooms': archived}
+        write_display(state / 'archived-progress.json', value)
 
 
 def interleaved_rooms(selection):
@@ -128,7 +185,7 @@ def previously_published(client, selection):
     return sorted(seen)
 
 
-def run(state, config, threads):
+def run(state, config, threads, *, selection_loader=None, room_ids=None, inherited_locks=()):
     if os.name != 'posix' or state.resolve().parent != (ROOT / '.codex').resolve():
         raise ValueError('Use the Linux or WSL launcher with a state directory under .codex/')
     if not 1 <= threads <= 32:
@@ -137,7 +194,18 @@ def run(state, config, threads):
     os.environ['SOILIE_R2_ENDPOINT'] = ENDPOINT
     with controller_lock(state) as lock:
         client = cloud(lambda: r2_client().client)
-        selection = cloud(lambda: publication.load_selection(client))
+        selection = cloud(lambda: (selection_loader or publication.load_selection)(client))
+        retain_archived_progress(state, selection)
+        allowed = set(selection.rooms) if room_ids is None else set(room_ids)
+        if not allowed or not allowed <= set(selection.rooms):
+            raise ValueError('Render scope must be a nonempty subset of the pinned selection')
+        # Supplemental selections retain their full scientific digest while the
+        # progress display describes only the explicitly requested render work.
+        display = publication.Selection(selection.manifest,
+            {sid: selection.rooms[sid] for sid in sorted(allowed)},
+            {sid: selection.pairs[sid] for sid in sorted(allowed)}, selection.digest)
+        def report(done, failures, phase, active=None):
+            status(state, display, done, failures, phase, active)
         config = read(config)
         if set(runtime_key(row) for row in selection.rooms.values()) - set(config['runtimes']):
             raise ValueError('Runtime map does not cover every selected segment')
@@ -145,11 +213,12 @@ def run(state, config, threads):
         stage_root.mkdir(exist_ok=True)
         if stage_root.is_symlink():
             raise ValueError('Staging root must be a private local directory')
-        queue = interleaved_rooms(selection)
+        queue = [sid for sid in interleaved_rooms(selection) if sid in allowed]
         pending = [p.name for p in stage_root.iterdir()]
-        if len(pending) > 1 or any(sid not in selection.rooms for sid in pending):
+        if len(pending) > 1 or any(sid not in allowed for sid in pending):
             raise ValueError('Unexpected pending room in staging')
-        first = list(dict.fromkeys(pending + cloud(lambda: previously_published(client, selection))))
+        first = list(dict.fromkeys(pending + [sid for sid in cloud(
+            lambda: previously_published(client, selection)) if sid in allowed]))
         queue = first + [sid for sid in queue if sid not in first]
         done, failures = set(), {}
         consecutive_failures = 0
@@ -158,7 +227,7 @@ def run(state, config, threads):
                 raise ValueError('Unsafe scene ID')
             room = selection.rooms[sid]
             folder = stage_root / sid
-            status(state, selection, done, failures, 'checking checkpoint', sid)
+            report(done, failures, 'checking checkpoint', sid)
             existing = cloud(lambda: publication.completed_receipt(client, selection, sid, repair_catalog=True))
             if existing:
                 remove_staging(folder, state, sid, selection.digest)
@@ -173,6 +242,7 @@ def run(state, config, threads):
                 native, correction = cloud(lambda: publication.load_source(client, room))
                 write(folder / 'case.json', case_spec(room, native, correction))
                 runtime = config['runtimes'][runtime_key(room)]
+                lock_fds = (lock, *inherited_locks)
                 cmd = [config['python'], '-B', '-m', 'serverless.benchmark.render_worker',
                        '--case', str(folder / 'case.json'), '--work', str(worker),
                        '--runtime', runtime['runtime'], '--receipt', runtime['receipt'],
@@ -180,13 +250,17 @@ def run(state, config, threads):
                        '--preflight-sha256', runtime['preflightSha256'],
                        '--blender', config['blender'], '--blender-sha256', config['blenderSha256'],
                        '--threads', str(threads)]
+                # The worker must forward these same ownership locks to Blender,
+                # which can outlive both Python processes after an interruption.
+                for fd in lock_fds:
+                    cmd.extend(('--publication-lock-fd', str(fd)))
                 env = dict(os.environ, PYTHONHASHSEED='0', PYTHONDONTWRITEBYTECODE='1',
                            OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1',
                            NUMEXPR_NUM_THREADS='1')
                 env.pop('SOILIE_ROOM_REQUEST', None)
-                status(state, selection, done, failures, 'rendering', sid)
+                report(done, failures, 'rendering', sid)
                 with (folder / 'worker.log').open('wb') as out:
-                    result = subprocess.run(cmd, cwd=ROOT, env=env, pass_fds=(lock,),
+                    result = subprocess.run(cmd, cwd=ROOT, env=env, pass_fds=lock_fds,
                                             stdout=out, stderr=subprocess.STDOUT)
                 if result.returncode:
                     # Keep only a short diagnostic. Invalid images cannot become a publication.
@@ -200,10 +274,10 @@ def run(state, config, threads):
                     remove_staging(folder, state, sid, selection.digest)
                     consecutive_failures += 1
                     if consecutive_failures >= 3:
-                        status(state, selection, done, failures, 'requires attention')
+                        report(done, failures, 'requires attention')
                         raise RuntimeError('Three consecutive render failures. See the private status file.')
                     continue
-            status(state, selection, done, failures, 'uploading and verifying', sid)
+            report(done, failures, 'uploading and verifying', sid)
             receipt = read(worker / 'receipt.json')
             bundle = Path(receipt['output']).resolve()
             if bundle.parent != (worker / 'output').resolve():
@@ -213,8 +287,8 @@ def run(state, config, threads):
             remove_staging(folder, state, sid, selection.digest)
             done.add(sid)
             consecutive_failures = 0
-            status(state, selection, done, failures, 'verified', sid)
-        status(state, selection, done, failures, 'requires attention' if failures else 'complete')
+            report(done, failures, 'verified', sid)
+        report(done, failures, 'requires attention' if failures else 'complete')
         return 1 if failures else 0
 
 

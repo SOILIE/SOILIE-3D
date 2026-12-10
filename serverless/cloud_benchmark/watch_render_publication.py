@@ -37,6 +37,10 @@ def render(status, columns=100):
         rows.append(f"{group:<19} {bar(item['done'], item['total'], width)}")
     rows.extend([f"Phase: {status['phase']}", f"Active: {status.get('active') or '-'}",
                  f"Failed: {len(failed)}", f"Updated: {status['updatedAt']}"])
+    if 'reverifiedRooms' in status:
+        rows.append(f"Reverified this run: {status['reverifiedRooms']} rooms")
+    if 'supplementPhase' in status:
+        rows.append(f"Supplement: {status['supplementPhase']}")
     if 'sourceFrames' in status:
         frames, total = status['sourceFrames']
         rows.insert(9, f"Source frames       {bar(frames, total, width)}")
@@ -46,14 +50,23 @@ def render(status, columns=100):
 
 
 def read_status(path):
-    with path.open(encoding='utf-8-sig') as stream:
-        status = json.load(stream)
+    # Release the Windows file handle before decoding or parsing so WSL can
+    # replace the display snapshot while this refresh processes its contents.
+    status = json.loads(path.read_bytes().decode('utf-8-sig'))
+    for name in ('confirmed-receipts.json', 'archived-progress.json'):
+        confirmed = path.parent / name
+        if confirmed.is_file():
+            status = confirmed_progress(status, json.loads(confirmed.read_bytes()))
+    # Corrected pair coverage joins unique archived room IDs against the sealed
+    # current membership, including the separately supervised additional room.
+    from serverless.cloud_benchmark.publication_render_progress import corrected_progress
+    status = corrected_progress(path, status)
     active = status.get('active')
     if status.get('phase') != 'rendering' or not re.fullmatch(r'[a-z0-9_-]+', active or ''):
         return status
     # Room progress advances only after R2 verifies every file. While Blender
     # is busy, show the numbered source frames already written for this room.
-    folder = path.parent / 'staging' / active
+    folder = Path(status.get('stagingRoot', path.parent / 'staging')) / active
     try:
         case = json.loads((folder / 'case.json').read_bytes())
         stages = case.get('expectedStages') or case['native']['stages']
@@ -66,6 +79,41 @@ def read_status(path):
     except (OSError, ValueError, KeyError):
         pass  # The controller can retire the work directory during a refresh.
     return status
+
+
+def confirmed_progress(status, evidence):
+    """Retain previously archived progress while a resumed run rechecks R2.
+
+    This optional display evidence is never read by the render controller. Its
+    room metadata comes from the pinned selection. Evidence retains immutable
+    R2 receipt references or a previous verified controller display snapshot.
+    """
+    if evidence.get('selectionSha256') != status['selectionSha256']:
+        return status
+    if evidence.get('schemaVersion') != 1 or not isinstance(evidence.get('rooms'), dict):
+        raise ValueError('Invalid confirmed render receipts')
+    completed = set(status['completed'])
+    result = dict(status, groups={k: dict(v) for k, v in status['groups'].items()},
+                  reverifiedRooms=status.get('reverifiedRooms', len(completed)))
+    for scene_id, row in evidence['rooms'].items():
+        receipt = (bool(re.fullmatch(r'[0-9a-f]{64}', row.get('receiptSha256', '')))
+                   and row.get('receiptKey', '').endswith('/' + row['receiptSha256'] + '.json'))
+        archived = (evidence.get('displayOnly') is True
+                    and bool(re.fullmatch(r'[0-9a-f]{64}', row.get('sourceSnapshotSha256', ''))))
+        if (not re.fullmatch(r'[a-z0-9_-]+', scene_id)
+                or row.get('group') not in GROUPS
+                or type(row.get('pairCount')) is not int or row['pairCount'] < 1
+                or not (receipt or archived)):
+            raise ValueError('Invalid confirmed room evidence')
+        if scene_id in completed:
+            continue
+        completed.add(scene_id)
+        result['coveredPairs'] += row['pairCount']
+        result['groups'][row['group']]['done'] += 1
+    result['completed'] = sorted(completed)
+    # Reuse all count checks before presenting independently retained progress.
+    render(result)
+    return result
 
 
 def color_bars(message):

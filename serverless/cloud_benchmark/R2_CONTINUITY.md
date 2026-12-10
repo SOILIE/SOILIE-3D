@@ -42,13 +42,11 @@ Verifying the benchmark index or the review packets establishes coverage for
 those artifacts only. A subsequent visual export must match the frozen room
 and keep its render time separate from the measured generation time.
 
-The original visual-export selection covered 385 distinct SOILIE rooms.
-The corrected 480 review pairs use 386. A room shared by two
-comparisons has one visual export. Each published bundle lives in `render/`
-beside that room's geometry JSON and SVG. The private publication directory
-stores the link to every applicable pair and a checksum for each output under
-`render-verification/`. The review packets and the original timings have
-separate records.
+The 480 corrected review pairs use 386 distinct SOILIE rooms. A room used
+in two comparisons has one visual export. Each public bundle lives in
+`render/` beside its room's geometry JSON and SVG. The original export queue
+covers 385 of those rooms. A supplement renders the remaining room from its
+frozen placement, preserving the existing exports and generation timings.
 
 On the prepared workstation, run or resume the export with
 `./scripts/Render-PublicationRooms.ps1` (PowerShell) or
@@ -59,6 +57,15 @@ historical assets and source for each generation group. The worker verifies
 the recorded placements before writing images, uploads one room at a time,
 reads the files back from R2, verifies catalog inclusion and clears that
 room's local staging directory. Relaunch the same command after an interruption.
+
+To queue the extra room, run `./scripts/Render-PublicationRooms.ps1 --supplement --run`
+(PowerShell) or `bash scripts/Render-PublicationRooms.sh --supplement --run`
+(Linux). This command can run alongside the original controller. It waits for
+the original exports and acquires the same exclusive render lock before starting
+Blender. The private `render-verification/supplements/<protocol>/binding.json`
+maps the corrected pairs to the intended renders. Once all 386 bundles have
+passed checksum and catalog verification, `verified-linkage.json` in the same
+directory identifies the receipt and files for every pair.
 
 To build the map from the archived runtime inputs on a fresh workstation, run
 the same launcher with `--prepare`. Use `--prepare --help` for the paths to the

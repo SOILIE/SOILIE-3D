@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 if (($args -contains '--help') -and -not ($args -contains '--prepare')) {
     Write-Output 'Usage: ./scripts/Render-PublicationRooms.ps1 [--threads N] | --prepare [builder options]'
+    Write-Output 'Use --supplement --publish-plan or --supplement --run for the corrected 386-room selection.'
     Write-Output 'Use --prepare --help to list runtime preparation options; paths are Linux paths.'
     exit 0
 }

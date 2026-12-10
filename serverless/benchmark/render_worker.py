@@ -122,8 +122,28 @@ def parse_render_result(log):
     return records[0]
 
 
+def run_blender(command, work, log, *, publication_lock_fds=()):
+    """Keep explicitly supplied publication ownership locks alive in Blender.
+
+    A surviving Blender must still exclude replacement publication controllers
+    if its Python worker exits. Other callers retain the usual subprocess FD
+    isolation; only descriptors named by the publication controller are passed.
+    """
+    options = {}
+    if publication_lock_fds:
+        fds = tuple(publication_lock_fds)
+        if (os.name != 'posix' or len(set(fds)) != len(fds)
+                or any(type(fd) is not int or fd < 3 for fd in fds)):
+            raise ValueError('Expected unique POSIX publication lock descriptors')
+        for fd in fds:
+            os.fstat(fd)  # Reject a missing inherited lock before starting Blender.
+        options['pass_fds'] = fds
+    return subprocess.run(command, cwd=work, stdout=log, stderr=subprocess.STDOUT,
+                          check=False, **options)
+
+
 def run(case, runtime, receipt, receipt_sha, blender, blender_sha, work, *, threads=1,
-        preflight=None, preflight_sha=None):
+        preflight=None, preflight_sha=None, publication_lock_fds=()):
     if os.environ.get('PYTHONHASHSEED') != '0':
         raise ValueError('Start worker with PYTHONHASHSEED=0')
     if os.environ.get('SOILIE_ROOM_REQUEST'):
@@ -164,7 +184,7 @@ def run(case, runtime, receipt, receipt_sha, blender, blender_sha, work, *, thre
                '--capture', str(work / 'capture.json'), '--seed', str(case['request']['seed'])]
     began = time.perf_counter()
     with (work / 'blender.log').open('w', encoding='utf-8') as log:
-        result = subprocess.run(command, cwd=work, stdout=log, stderr=subprocess.STDOUT, check=False)
+        result = run_blender(command, work, log, publication_lock_fds=publication_lock_fds)
     blender_seconds = time.perf_counter() - began
     if result.returncode:
         raise RuntimeError(f'Blender exited {result.returncode}; see private blender.log')
@@ -213,11 +233,14 @@ def main():
     parser.add_argument('--threads', type=int, default=1)
     parser.add_argument('--preflight', type=Path, help='Trusted SHA-verified runtime preflight')
     parser.add_argument('--preflight-sha256', help='Pinned preflight checksum')
+    parser.add_argument('--publication-lock-fd', type=int, action='append', default=[],
+                        help='Explicit inherited publication ownership lock; repeat for each controller')
     args = parser.parse_args()
     case = json.loads(args.case.read_text(encoding='utf-8'))
     result = run(case, args.runtime, args.receipt, args.receipt_sha256,
                  args.blender, args.blender_sha256, args.work,
-                 threads=args.threads, preflight=args.preflight, preflight_sha=args.preflight_sha256)
+                 threads=args.threads, preflight=args.preflight, preflight_sha=args.preflight_sha256,
+                 publication_lock_fds=tuple(args.publication_lock_fd))
     print(json.dumps(result))
 
 
