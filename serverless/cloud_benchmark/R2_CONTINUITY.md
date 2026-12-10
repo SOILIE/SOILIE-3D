@@ -130,7 +130,7 @@ The private `source-exposure.json` under
 records both flags for each pair before judging.
 
 The active preparation receipt is under
-`reviews/a336907b292693d86b71c91b487fb934bcabc07e0bb3494ace340858176f2ef3/supplements/absolute-size-review-v8/final-review-preparation.json`
+`reviews/2c6c668c5ca17c17560af275551c357557c1b1d64aab54c19997b1bef3eba70d/supplements/size-and-room-review/final-review-preparation.json`
 in private R2. It records the sealed manifest, room and presentation audits, monitor
 index, and synthetic image-delivery check. The workstation launchers read the
 pinned receipt in `.codex/active-review-controls.json`. Use the receipt when

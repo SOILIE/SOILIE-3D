@@ -1,6 +1,7 @@
 """Synthetic construction and exact delivery checks; no judges or cloud calls."""
 from collections import Counter
 from copy import deepcopy
+from itertools import combinations
 import json
 from pathlib import Path
 import tempfile
@@ -102,17 +103,43 @@ class FunctionalV7DeliveryTests(unittest.TestCase):
             self.assertEqual(5, len(v8.DIMENSION_GUIDE))
             if profile == 'proportions':
                 self.assertIn('Your assignment — Size\n', prompt)
+                self.assertIn(
+                    'Judge the severity of each size problem. If several unusual ratios trace back to one object, '
+                    'count that underlying problem once.', prompt)
                 for field in ('boxDimensionsM', 'boxVolumesM3', 'volumeRatios'):
                     self.assertIn(field, prompt)
             elif profile == 'relationships':
                 self.assertIn('sitting at the foot of the bed', prompt)
                 self.assertNotIn('serves the person near the bed head', prompt)
+                self.assertIn(
+                    'if a chair intended for a desk is too far away to work there, record that problem for the '
+                    'chair–desk pair even if a second chair already serves the desk. The second chair is relevant '
+                    'to whether the room supports working, a question for Room function.', prompt)
+            elif profile == 'room_function':
+                self.assertIn(
+                    'A bed needs one complete accessible non-head edge, which can be the foot, though a side is preferable.',
+                    prompt)
+                self.assertIn(
+                    'if one chair is too far from a desk but a second chair provides a usable working position there, '
+                    'the room still supports desk work. If every working position is blocked, that activity is lost.',
+                    prompt)
             elif profile == 'access':
                 self.assertIn('its facing alone', prompt)
                 self.assertNotIn('its heading alone', prompt)
         for before, after in zip(previous['assignments'], current['assignments'], strict=True):
             self.assertEqual(before['assignmentId'], after['assignmentId'])
             self.assertNotEqual(before['deliveryPromptHash'], after['deliveryPromptHash'])
+            if after['profile'] in ('relationships', 'room_function'):
+                self.assertEqual(before['evidence']['requiredObservations'],
+                                 after['evidence']['requiredObservations'])
+                for side in ('left', 'right'):
+                    ids = [obj['id'] for obj in after['evidence'][side]['objects']]
+                    observations = [row['objects'] for row in after['evidence']['requiredObservations']
+                                    if row['side'] == side]
+                    if after['profile'] == 'relationships':
+                        self.assertCountEqual(observations, [list(pair) for pair in combinations(ids, 2)])
+                    else:
+                        self.assertCountEqual(observations, [[object_id] for object_id in ids])
             if after['profile'] == 'proportions':
                 for side in ('left', 'right'):
                     evidence = after['evidence'][side]

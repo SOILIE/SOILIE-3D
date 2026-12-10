@@ -28,22 +28,39 @@ SIZE = (
     'Allow for ordinary variation within each category and apply the same standard to both rooms. Use uncertain '
     'when the measurements and category label leave a suspected problem unresolved. Every object and pair is '
     'relevant, so never use not_applicable. Exclude appearance, facing, spacing and apparent size on the screen.\n\n'
-    'For the overall judgment, weigh established defects from both checks by severity and how widely they '
-    'affect the room. Consider affected objects for absolute size and affected pairs for relative proportions. '
-    'Pairs are more numerous by construction. Do not tally the two lists together or give extra weight to '
-    'one abnormal object just because it occurs in many pairs. If the rooms have comparably serious problems '
+    'Judge the severity of each size problem. If several unusual ratios trace back to one object, '
+    'count that underlying problem once. If the rooms have comparably serious problems '
     'on different checks and neither has a clear overall advantage, choose tie and explain the trade-off.'
 )
 
-# Keep the rest of the frozen relationships instructions word for word.
 RELATIONSHIPS = previous.DIMENSIONS['relationships'].replace(
     'A bedside surface serves the person near the bed head.',
     'If a surface appears to serve a bed, identify where someone could reach it, for example while lying '
     'near the pillow or sitting at the foot of the bed. Either placement can be useful. A nearby surface '
     'can also serve a different activity.'
+).replace(
+    'a chair across the room from its desk can be easy to reach yet poorly placed for working at that desk.',
+    'if a chair intended for a desk is too far away to work there, record that problem for the chair–desk '
+    'pair even if a second chair already serves the desk. The second chair is relevant to whether the room '
+    'supports working, a question for Room function.'
 )
 ACCESS = previous.DIMENSIONS['access'].replace('its heading alone', 'its facing alone')
-DIMENSIONS = {**previous.DIMENSIONS, 'proportions': SIZE, 'relationships': RELATIONSHIPS, 'access': ACCESS}
+ROOM_FUNCTION = (
+    'Identify the activities supported by the furniture actually present, such as sleeping, working or sitting '
+    'together. For each object on each side, record its role in an activity or zone. Use not_applicable if no '
+    'activity can be established for it. Then compare which activities people can carry out in each room '
+    'and whether using one area interferes with using another. A clear aisle alone does not make a work or '
+    'seating area usable.\n\n'
+    'Trace each problem to its consequence for an activity. For example, if one chair is too far from '
+    'a desk but a second chair provides a usable working position there, the room still supports desk work. '
+    'If every working position is blocked, that activity is lost. Ordinary tucked chairs can serve a desk '
+    'if locally usable. A bed needs one complete accessible non-head edge, which can be the foot, though '
+    'a side is preferable. A sofa needs front access, and a desk needs one working position. Give loss of '
+    'an existing activity more weight than minor inconvenience. Avoid adding up pair-level problems or the '
+    'other four scores, rewarding more furniture, or penalizing missing expected furniture.'
+)
+DIMENSIONS = {**previous.DIMENSIONS, 'proportions': SIZE, 'relationships': RELATIONSHIPS,
+              'access': ACCESS, 'room_function': ROOM_FUNCTION}
 
 
 def prompt(profile):
