@@ -467,10 +467,12 @@ each scene keeps its own geometry receipt and log.
 If another benchmark process shared CPU during a completed scene, identify that
 scene in an internal `--timing-exclusions` ledger. Its geometry remains in the
 40-scene sample, but its contaminated stopwatch cannot enter latency summaries.
-The room boundary uses Blender's emitted triangulation of tagged visible floor
-faces and selects the dominant coplanar elevation. Every disconnected component
-on that emitted layer remains an explicit room region; the observer neither
-fills the gaps nor substitutes a convex hull.
+The room boundary is the union of the horizontal projections of all tagged
+visible support triangles in Blender's emitted floor mesh. This includes
+sloped floor faces and thresholds and preserves holes and disconnected regions.
+The dominant horizontal layer supplies the reference elevation for vertical
+measurements. Restricting the footprint to that layer can make furniture on
+a sloped face appear to sit outside the room.
 
 `run_campaign.py` sequences the long local work after any existing Infinigen run
 releases its OS lock: first-40 support replays and their parity check, the first
@@ -716,14 +718,22 @@ the placement task. Reviewers see anonymous A/B labels, but a distinctive
 outline can still suggest the source.
 [SOILIE enclosure](../../modules/render.py) · [LayoutGPT import](import_layoutgpt.py) · [Infinigen floor extraction](infinigen_metadata.py)
 
-Before collecting judgments, we checked the floor outlines for all 865 distinct
-rooms in the selected pairs. We measured rectangularity as floor area divided
-by the area of its smallest enclosing rectangle at any rotation. Floor area
+We verified all 240 selected Infinigen outlines against floor meshes identified
+by the SHA-256 hashes of both the Blender scene and its solver state. An earlier
+extraction omitted slightly sloped floor triangles. After correcting the floor
+areas, we reapplied the original matching criteria. Of the 480 pairs, 479 kept
+their original rooms. One Infinigen bedroom received a different SOILIE bedroom
+from the same frozen set of 10,000. Judgments collected with the earlier
+packets are archived separately and excluded from the corrected review.
+
+Across the 866 distinct rooms in the corrected pairs, we measured rectangularity
+as floor area divided by the area of the smallest enclosing rectangle at any
+rotation. Floor area
 excludes holes. An exact rectangle has one region, no holes and a ratio within
-`1e-8` of 1. All 385 SOILIE and all 240 LayoutGPT rooms met that definition.
-For Infinigen, 10 of 120 bedrooms and 0 of 120 living rooms did. Allowing up
-to 1% missing area with the same topology gave 12 bedrooms and 1 living room.
-Median Infinigen rectangularity was 0.745 for bedrooms and 0.620 for living
+`1e-8` of 1. All 386 SOILIE and all 240 LayoutGPT rooms met that definition.
+None of the 120 Infinigen bedrooms or 120 Infinigen living rooms met it, even
+allowing up to 1% missing area with the same topology.
+Median Infinigen rectangularity was 0.765 for bedrooms and 0.614 for living
 rooms. The 1% check describes geometric similarity. It has no established
 perceptual interpretation.
 
@@ -733,10 +743,10 @@ assigned dimension, such as a recess that leaves too little space to use a chair
 Rectangularity itself earns neither a bonus nor a penalty. Report
 Infinigen outcomes by room type alongside its continuous rectangularity values,
 keeping both presentations of each pair together for each dimension and
-retaining ties. Any trend describes the selected rooms. The sample provides
-too few rectangular Infinigen rooms for a separate shape-controlled comparison
-across both room types. Isolating placement performance under identical
-architectural constraints would require a shared-floor-plan study.
+retaining ties. Any trend describes the selected rooms. The selected Infinigen
+rooms supply no rectangular subgroup for a shape-controlled comparison.
+Isolating placement performance under identical architectural constraints would
+require a shared-floor-plan study.
 
 The sheets supply no room entrance location or swing direction. Access refers
 to local furniture use, such as clearance in front of a sofa or space to pull

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from serverless.benchmark.functional_evidence import (metric_size_evidence, reference_catalog,
     spatial_facts, task_evidence)
+from serverless.benchmark.geometry import room_geometry
 from serverless.benchmark.review_annotations import (LEGACY_PRESENTATION_VERSION, ORDERED_REVIEW_VIEWS,
     PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION)
 from serverless.benchmark.stimuli import diagram
@@ -34,6 +35,17 @@ from serverless.cloud_benchmark.review_provider import (
 SEED = 'functional-use-v3-full-counterbalanced'
 SUPPORTED_RUBRICS = (rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION,
                      modeled_front_rubric.VERSION, five_dimension_rubric.VERSION, current_rubric.VERSION)
+
+
+def validate_review_floor(scene):
+    """Require the complete native floor before an Infinigen room can enter a new packet."""
+    if scene.get('model') in ('infinigen', 'infinigen_controlled'):
+        room = scene['room']
+        # The earlier coplanar export could lose a sloped triangle underneath
+        # the furniture while still producing a valid, drawable polygon.
+        if room.get('boundaryExtractionVersion') != 2:
+            raise ValueError(f"Review scene {scene['id']} needs the all-triangle native floor export")
+        room_geometry(room)
 
 
 def make_assignments(cases):
@@ -164,6 +176,10 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
         raise ValueError('Pair counts differ from the audited cohort')
     scene_file = source / 'source-scenes.json'
     scene_rows = read(scene_file)['scenes']
+    selected_scenes = {row[role + 'Scene'] for row in provenance.values() for role in ('soilie', 'baseline')}
+    for scene in scene_rows:
+        if scene['id'] in selected_scenes:
+            validate_review_floor(scene)
     metric_bindings = metric_scale_evidence(scene_rows, metric_scales) if metric_v8 else None
     scenes = {s['id']: s for s in scene_rows}
     source_hashes['source-scenes.json'] = digest(scene_file.read_bytes())

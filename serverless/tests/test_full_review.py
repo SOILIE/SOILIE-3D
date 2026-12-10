@@ -8,11 +8,12 @@ import unittest
 import xml.etree.ElementTree as ET
 
 from shapely.geometry import LineString, Point
-from serverless.benchmark.geometry import box_corners
+from serverless.benchmark.geometry import box_corners, room_geometry
+from serverless.benchmark.infinigen_metadata import floor_surface_projection
 from serverless.benchmark.functional_evidence import spatial_facts, task_evidence, reference_catalog
 from serverless.benchmark.stimuli import diagram
 from serverless.benchmark.review_annotations import (PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION)
-from serverless.cloud_benchmark.full_review import bucket, make_assignments, prepare, results
+from serverless.cloud_benchmark.full_review import bucket, make_assignments, prepare, results, validate_review_floor
 from serverless.cloud_benchmark.staged_pilot import SCHEMA, STRATA, digest, write_new, record, delivery_prompt, load_frozen
 from serverless.study import functional_rubric_v3 as v3
 from serverless.study import functional_rubric_v5 as v5, functional_rubric_v6 as v6, functional_rubric_v8 as v8
@@ -22,6 +23,19 @@ from serverless.tests.test_structured_pilot import scene
 
 
 class FullReviewTests(unittest.TestCase):
+    def test_new_reviews_require_all_native_floor_triangles(self):
+        # Both triangles belong to one floor. A horizontal-only outline would
+        # put furniture on the gently sloped half outside this room.
+        triangles = [[(0, 0, 0), (2, 0, 0), (2, 2, 0)],
+                     [(0, 0, 0), (2, 2, 0), (0, 2, .001)]]
+        native = {'id': 'bedroom', 'model': 'infinigen_controlled',
+                  'room': {'polygon': [[0, 0], [2, 0], [2, 2]], 'floorZ': 0}}
+        with self.assertRaisesRegex(ValueError, 'all-triangle native floor'):
+            validate_review_floor(native)
+        native['room'] = floor_surface_projection(triangles)
+        validate_review_floor(native)
+        self.assertTrue(room_geometry(native['room']).covers(Point(.25, 1.75)))
+
     def test_default_and_historical_packets_use_their_own_nightstand_policy(self):
         room = scene()
         room['units'] = 'm'
