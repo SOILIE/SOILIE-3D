@@ -1,5 +1,28 @@
 # R2 publication and review collection
 
+## Find the current publication data
+
+Open `START-HERE.md` at the root of the private `soilie3d-publication-work`
+bucket. It points to `files/outputs/2026-10-25/README.md` and gives the SHA-256
+of the adjacent `manifest.json`. The manifest identifies
+the authoritative membership, timing records, comparison pairs, review packet
+and results location. The date is the start of the room-generation campaign.
+Individual records carry their actual generation dates.
+
+| To find | Bucket and location |
+| --- | --- |
+| All 10,000 final SOILIE rooms | Private publication directory, `soilie/rooms.jsonl.gz`. Each row links the native input, canonical geometry digest, timing and public JSON/SVG. |
+| LayoutGPT and controlled Infinigen rooms in the review | Private publication directory, `layoutgpt/rooms.jsonl.gz` and `infinigen/rooms.jsonl.gz`. Each contains 120 bedrooms and 120 living rooms. |
+| Matched comparisons | Private publication directory, `comparisons/pairs.jsonl.gz`. Use the frozen pair IDs to join review results. |
+| Source verification | Private publication directory, `verification/`. The baseline map identifies all 480 native sources, including archive members and the supplementary records for two Infinigen bedrooms. |
+| Public room downloads | `soilie3d-data-staging/files/outputs/2026-10-25/soilie/`, indexed by `catalog/files-index.json`. The June 2024 run occupies its original sibling directory. |
+| Reviewer instructions, paired images and progress | Follow the preparation receipt and checkpoint prefix in the private manifest. The gallery and monitor both use this receipt. [Windows and Linux commands](../../scripts/REPRODUCIBILITY.md) |
+
+The dated indexes link back to the original keys. Older private comparison
+archives also hold baseline source rooms and earlier review exposure records.
+Original generation dates govern historical retention because the Cloudflare
+migration gave older objects new storage timestamps.
+
 The December 8 selection completes the 480 pairs for the publication review.
 The November handoff contained 458 pairs under its original criteria. The
 cohort history below records the matching rules and subsequent additions.
@@ -10,7 +33,9 @@ bedrooms and 120 living rooms, and still requires its own pilot.
 
 The personal account endpoint is fixed in code. `--credentials` reads the existing private `CloudFlareDNSAdmin` JSON file, verifies its account token, and derives R2 access credentials in memory. It neither reads an AWS profile nor passes credentials to ChatGPT Work. Review data uses private `soilie3d-publication-work`; the R2 S3 API has no equivalent of S3 public-access-block, so independently verify private bucket settings and token scope before use. R2 checkpoint identity is SHA-256; original AWS version IDs remain provenance and are not R2 version IDs.
 
-For the exact current handoff, this read-only command opens the Luna authorization from R2, checks both the handoff manifest hash and the artifact hash, and creates a new local file under `.codex`:
+For the separate Luna comparison, this read-only command retrieves the November
+authorization from R2, checks the manifest and artifact hashes, and creates a
+new local file under `.codex`.
 
 ```powershell
 python -B -m serverless.cloud_benchmark.handoff_r2 --credentials 'C:\Users\mike\Dropbox\Projects\Websites\SOILIE-3D-WEB\.secrets\credentials.json' --manifest-key 'handoffs/20261119-bedroom-comparison/manifest.json' --manifest-sha256 '0ca14a8c43d649915ccb19e3f20b1880a104fc9844773b9c21c12cb7b29b9b1a' --artifact-key 'handoffs/20261119-bedroom-comparison/files/.codex/project-dashboard-20261118T232940Z/LAYOUTGPT-LUNA-FULL-SET-DECISION-20261119.md' --output '.codex/r2-continuity/luna-decision.md'
@@ -244,10 +269,15 @@ For repeated library waves, construct `QueuePlanner(vault, manifest_sha)` once a
 
 ### Read-only terminal progress
 
-From the SOILIE-3D repository root, the prepared cohort launcher supplies the existing private credential path and pinned watch-index identity:
+From the repository root, the monitor reads the active preparation receipt and
+the credential file identified by `SOILIE_R2_CREDENTIAL_FILE`.
 
 ```powershell
-& .\.codex\Watch-Reviews.ps1
+& .\scripts\Watch-Reviews.ps1
+```
+
+```bash
+bash scripts/Watch-Reviews.sh
 ```
 
 The watcher never launches a judge, writes R2, or shows room scores. It loads the compact independently hash-pinned assignment index once, then refreshes three paginated marker-key listings every 15 seconds. `Judgments saved`, both-orientation comparisons, fully judged pairs, four condition/room groups and five dimensions describe saved checkpoint coverage; the final answer/provenance audit remains separate. Reserved, capture-waiting and terminal unscored counts are unique assignments. Up to three pending reservations show neutral identity/group/profile and time since reservation, without asserting that a child is still live or estimating internal reasoning progress.
@@ -256,10 +286,14 @@ Use **Q** to quit directly, or **Ctrl+C**. The keyboard is checked nonblockingly
 
 ### Browse the frozen reviewer packets
 
-Open the private gallery from the prepared workstation in PowerShell.
+Open the private gallery from the prepared workstation.
 
 ```powershell
-& .\.codex\Browse-ReviewPackets.ps1
+& .\scripts\Browse-ReviewPackets.ps1
+```
+
+```bash
+bash scripts/Browse-ReviewPackets.sh
 ```
 
 From another checkout with access to the private bucket, supply the preparation receipt and R2 credential file.

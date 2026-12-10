@@ -1,4 +1,5 @@
 # Keep the serverless adapter portable without rewriting the original model files.
 .dockerignore text eol=lf
+*.sh text eol=lf
 serverless/renderer/room_fit.py text eol=lf
 serverless/** text eol=lf

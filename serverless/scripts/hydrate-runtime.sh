@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd -- "$repo"
+
 bucket="${SOILIE_RUNTIME_BUCKET:-soilie3d-data}"
 region="${AWS_REGION:-ca-central-1}"
 
@@ -12,4 +15,4 @@ aws s3 sync "s3://${bucket}/files/data/" data/ \
   --include "working-combos-refined.csv" --include "working-combos-bedroom.csv" \
   --include "working-combos-livingroom.csv" --include "working-combos-kitchen.csv" \
   --include "working-combos-bathroom.csv" --only-show-errors
-python -m serverless.compiler.runtime_assets verify --repository . --manifest serverless/runtime-assets.json
+"${SOILIE_PYTHON:-python3}" -B -m serverless.compiler.runtime_assets verify --repository . --manifest serverless/runtime-assets.json

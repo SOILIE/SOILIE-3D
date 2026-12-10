@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import Mock
 
 from serverless.cloud_benchmark.review_gallery import GalleryServer
+from tests.offline_network import gallery_fixture
 
 
 class PacketGalleryHTTPTests(unittest.TestCase):
@@ -12,6 +13,7 @@ class PacketGalleryHTTPTests(unittest.TestCase):
         self.data = Mock()
         self.data.pairs = [{'id': 'set-a:example', 'baseline': 'layoutgpt', 'roomType': 'bedroom'}]
         self.server = GalleryServer(self.data)
+        self.enterContext(gallery_fixture(self.server))
         self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': .02}, daemon=True)
         self.thread.start()
         self.addCleanup(self.server.server_close)

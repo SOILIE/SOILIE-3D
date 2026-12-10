@@ -7,12 +7,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+
+from tests.offline_network import offline_network
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,8 +29,13 @@ def source_fingerprint():
     return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def reject_network(*_args, **_kwargs):
-    raise AssertionError("Tests must use a fake client; live network access is disabled")
+def platform_skip_reasons(platform_name):
+    """Only the known checks for the other operating system may skip --all."""
+    return {"Windows monitor test", "Windows sharing semantics",
+            "Native Windows PowerShell test"} if platform_name == "posix" else {
+        "Linux controller handoff", "Linux parent-death process supervision",
+        "Linux measurement worker", "Linux ownership boundary",
+        "Native Linux Bash test; WSL is exercised separately"}
 
 
 def unit_suite():
@@ -156,9 +162,7 @@ def main(argv=None):
             "AWS_DEFAULT_REGION": "ca-central-1", "PYTHONDONTWRITEBYTECODE": "1",
             "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
         }))
-        stack.enter_context(patch.object(socket, "create_connection", reject_network))
-        stack.enter_context(patch.object(socket.socket, "connect", reject_network))
-        stack.enter_context(patch.object(socket.socket, "connect_ex", reject_network))
+        stack.enter_context(offline_network())
         fingerprint = source_fingerprint()
         result = unittest.TextTestRunner(verbosity=2).run(unit_suite())
         report = {"testsRun": result.testsRun, "passed": result.wasSuccessful(),
@@ -179,9 +183,7 @@ def main(argv=None):
                 item["returnCode"] == 0 for item in report["blender"])
         # OS-specific lock/console checks run on their native platform. A
         # missing dataset or dependency must never pass the full gate silently.
-        platform_reasons = {"Windows monitor test", "Windows sharing semantics"} if os.name == "posix" else {
-            "Linux controller handoff", "Linux parent-death process supervision",
-            "Linux measurement worker", "Linux ownership boundary"}
+        platform_reasons = platform_skip_reasons(os.name)
         unexpected_skips = [reason for _case, reason in result.skipped if reason not in platform_reasons]
         if args.all and unexpected_skips:
             report["passed"] = False

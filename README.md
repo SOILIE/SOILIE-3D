@@ -199,6 +199,8 @@ window-only scenes; renderer-added companion windows are recorded separately.
 
 ### Serverless Research Tooling
 
+For the current study data, room indexes and review packets, see the [publication data directory](serverless/cloud_benchmark/R2_CONTINUITY.md#find-the-current-publication-data). The [Windows and Linux launchers](scripts/REPRODUCIBILITY.md) cover terminal workflows for the study.
+
 The `serverless/` directory contains the reproducible runtime, deployment packaging, benchmarks, comparison studies, and publication-evidence tooling. Start with the [serverless overview](serverless/README.md), then use the [room-generation comparison guide](serverless/benchmark/README.md) and [controlled platform benchmark guide](serverless/cloud_benchmark/README.md) for the corresponding research workflows and evidence boundaries.
 
 ### Tests

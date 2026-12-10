@@ -11,7 +11,10 @@ The tests use Python's standard-library unittest runner. Install the numerical,
 image, and service-client dependencies from
 [`serverless/requirements-ci.txt`](../serverless/requirements-ci.txt). Service
 operations use fake clients, and the runner blocks network connections in its
-Python process. Tests do not purchase model calls or generate a benchmark cohort.
+Python process. The gallery HTTP tests explicitly register their own listening
+IPv4 loopback endpoint; only that fixture can receive connections while it is
+active. Other local services and external endpoints remain blocked. Tests do not
+purchase model calls or generate a benchmark cohort.
 
 ## Full generation gate
 

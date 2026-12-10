@@ -86,7 +86,10 @@ Collection requires `python -m serverless.cloud_benchmark.run_full_review --root
 It uses the existing Codex account, with no new API key, model fallback or paid
 endpoint. Resume only missing assignments after inspecting any saved attempts.
 
-Run `scripts/watch-ai-reviews.ps1` from PowerShell to monitor the default campaign.
+Run `scripts/watch-ai-reviews.ps1 -Root <local-relay-root>` from PowerShell to
+monitor the selected campaign. Linux uses
+`bash scripts/watch-ai-reviews.sh --root <local-relay-root>`; see
+[`scripts/REPRODUCIBILITY.md`](../../scripts/REPRODUCIBILITY.md) for launcher usage.
 It renders a colored Unicode terminal dashboard with an overall bar and one
 bar for each of the five dimensions (not host-dependent `Write-Progress`),
 checks each second, estimates

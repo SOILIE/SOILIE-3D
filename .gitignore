@@ -1,6 +1,5 @@
 data/*
 output/*
-modules/__*
 assets/*obj
 assets/bad_assets/*
 examples/*
@@ -10,6 +9,11 @@ papers/*
 *_test*
 misc/*
 .codex/
+.secrets/
+.env
+.env.*
+!.env.example
+.pytest_cache/
 __pycache__/
 *.pyc
 node_modules/

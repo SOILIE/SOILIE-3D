@@ -577,13 +577,17 @@ def main():
         client = r2_client().client
         key = 'continuity-checks/' + uuid.uuid4().hex + '.json'
         raw = b'{"kind":"non-scoring-connectivity-check","schemaVersion":1}'
-        client.put_object(Bucket=BUCKET, Key=key, Body=raw, IfNoneMatch='*', ContentType='application/json', CacheControl='no-store')
-        body = client.get_object(Bucket=BUCKET, Key=key)['Body']
+        created = client.put_object(Bucket=BUCKET, Key=key, Body=raw, IfNoneMatch='*',
+                                    ContentType='application/json', CacheControl='no-store')
         try:
-            if body.read() != raw:
-                raise ValueError('Private R2 connectivity check differs')
+            body = client.get_object(Bucket=BUCKET, Key=key)['Body']
+            try:
+                if body.read() != raw:
+                    raise ValueError('Private R2 connectivity check differs')
+            finally:
+                body.close()
         finally:
-            body.close()
+            client.delete_object(Bucket=BUCKET, Key=key, IfMatch=created['ETag'])
         print(json.dumps({'privateRoundTrip': 'passed', 'scoring': False, 'sha256': sha(raw)}))
         return
     if args.command == 'discard' and args.root.is_symlink():
