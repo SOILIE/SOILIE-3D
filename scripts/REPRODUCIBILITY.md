@@ -14,13 +14,14 @@ run under WSL.
 
 ## Browse the packets or watch review progress
 
-On a fresh checkout, download the object listed under `review.preparation`
-in the private publication manifest into `.codex/`. Copy its SHA-256 from
-the manifest and its local, repository-relative path into
+On a fresh checkout, open `active-review.json` in the private bucket and
+verify its SHA-256 against `START-HERE.md`. Download the object named by
+`preparation.key` into `.codex/`. Copy `preparation.sha256` and the local,
+repository-relative path of the downloaded receipt into
 `.codex/active-review-controls.json`. Use forward slashes on either platform.
 
 ```json
-{"schemaVersion":1,"receiptPath":".codex/your-review/final-review-preparation.json","receiptSha256":"<SHA-256 from the manifest>"}
+{"schemaVersion":1,"receiptPath":".codex/your-review/final-review-preparation.json","receiptSha256":"<preparation.sha256 from active-review.json>"}
 ```
 
 Both launchers verify the receipt against the selector. Set

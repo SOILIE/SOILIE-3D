@@ -5,18 +5,21 @@
 Open `START-HERE.md` at the root of the private `soilie3d-publication-work`
 bucket. It points to `files/outputs/2026-10-25/README.md` and gives the SHA-256
 of the adjacent `manifest.json`. The manifest identifies
-the authoritative membership, timing records, comparison pairs, review packet
-and results location. The date is the start of the room-generation campaign.
+the authoritative room membership and timing records. For the current review,
+follow the separate root pointer `active-review.json` in `START-HERE.md`.
+Its preparation receipt identifies the corrected pair assignments, packet and
+results location. The date is the start of the room-generation campaign.
 Individual records carry their actual generation dates.
 
 | To find | Bucket and location |
 | --- | --- |
 | All 10,000 final SOILIE rooms | Private publication directory, `soilie/rooms.jsonl.gz`. Each row links the native input, canonical geometry digest, timing and public JSON/SVG. |
-| LayoutGPT and controlled Infinigen rooms in the review | Private publication directory, `layoutgpt/rooms.jsonl.gz` and `infinigen/rooms.jsonl.gz`. Each contains 120 bedrooms and 120 living rooms. |
-| Matched comparisons | Private publication directory, `comparisons/pairs.jsonl.gz`. Use the frozen pair IDs to join review results. |
+| Baseline room sources | The dated private directory indexes the LayoutGPT and Infinigen rooms in `layoutgpt/rooms.jsonl.gz` and `infinigen/rooms.jsonl.gz`. Each contains 120 bedrooms and 120 living rooms. |
+| Geometry shown to reviewers | Under the active review prefix, `artifacts/source/source-scenes.json` contains the selected rooms, including the corrected Infinigen floor outlines. |
+| Matched comparisons | Under the active review prefix, `artifacts/source/pair-slots.json` lists each current pair ID and both scene IDs. Join the public judgments on the current pair ID (`newPairId`). |
 | Source verification | Private publication directory, `verification/`. The baseline map identifies all 480 native sources, including archive members and the supplementary records for two Infinigen bedrooms. |
 | Public benchmark geometry and drawings | `soilie3d-data-staging/files/outputs/2026-10-25/soilie/`, indexed by `catalog/files-index.json`. Each benchmark record has a geometry JSON and a diagram SVG. |
-| Reviewer instructions, paired images and progress | Follow the preparation receipt and checkpoint prefix in the private manifest. The gallery and monitor both use this receipt. [Windows and Linux commands](../../scripts/REPRODUCIBILITY.md) |
+| Reviewer instructions, paired images and progress | Follow `preparation.key` in `active-review.json`. The gallery and monitor both use this receipt. [Windows and Linux commands](../../scripts/REPRODUCIBILITY.md) |
 
 The dated indexes link back to the original keys. Older private comparison
 archives also hold baseline source rooms and earlier review exposure records.
@@ -39,7 +42,8 @@ Verifying the benchmark index or the review packets establishes coverage for
 those artifacts only. A subsequent visual export must match the frozen room
 and keep its render time separate from the measured generation time.
 
-The 480 review pairs contain 385 distinct SOILIE rooms. A room shared by two
+The original visual-export selection covered 385 distinct SOILIE rooms.
+The corrected 480 review pairs use 386. A room shared by two
 comparisons has one visual export. Each published bundle lives in `render/`
 beside that room's geometry JSON and SVG. The private publication directory
 stores the link to every applicable pair and a checksum for each output under
@@ -185,8 +189,10 @@ final sample contains 120 bedrooms and 120 living rooms per baseline.
 The 10,000 SOILIE rooms stayed in their four 2,500-room timing groups.
 The supplemental Infinigen generation has a separate timing record.
 
-Across the two comparisons, the 480 pairs use 480 distinct baseline rooms
-and 385 distinct SOILIE rooms. The same 76 SOILIE bedrooms and 19 SOILIE
+After verifying the native Infinigen floors, one bedroom pair received a
+different SOILIE room from the final cohort. Across the two comparisons,
+the 480 corrected pairs use 480 distinct baseline rooms and 386 distinct
+SOILIE rooms. The same 75 SOILIE bedrooms and 19 SOILIE
 living rooms occur in both baseline comparisons. Each individual
 baseline-by-room-type group is one-to-one. Preserve the shared scene IDs
 when analyzing results across baselines. Each pair has five review
@@ -210,10 +216,10 @@ The private `source-exposure.json` under
 `cohorts/359e863afc2f7b4b3bb56b76eb93c83cc7c63da3c5bc08635cf63836e84a055e/`
 records both flags for each pair before judging.
 
-The active preparation receipt is under
-`reviews/2c6c668c5ca17c17560af275551c357557c1b1d64aab54c19997b1bef3eba70d/supplements/size-and-room-review/final-review-preparation.json`
-in private R2. It records the sealed manifest, room and presentation audits, monitor
-index, and synthetic image-delivery check. The workstation launchers read the
+The private R2 pointer `active-review.json` gives the object key and SHA-256
+of the active preparation receipt. The receipt records the sealed manifest,
+room and presentation audits, and monitor index. The pointer also identifies
+the collector qualification and the predecessor. The workstation launchers read the
 pinned receipt in `.codex/active-review-controls.json`. Use the receipt when
 restoring the gallery or collection on another machine.
 
