@@ -61,6 +61,8 @@ documented generation, preparation, export or audit command for the help example
 | Compile the runtime | `./serverless/scripts/build-runtime.ps1 -OutputPath "$PWD/.codex/your-runtime"` | `bash serverless/scripts/build-runtime.sh "$PWD" "$PWD/.codex/your-runtime"` |
 | Inspect a saved review relay | `./scripts/watch-ai-reviews.ps1 -Root .codex/your-review-relay -Once` | `bash scripts/watch-ai-reviews.sh --root .codex/your-review-relay --once` |
 | Inspect a saved generation relay | `./scripts/watch-room-generation.ps1 -Root .codex/your-room-relay -Once` | `bash scripts/watch-room-generation.sh --root .codex/your-room-relay --once` |
+| Run or resume the selected SOILIE visual exports | `./scripts/Render-PublicationRooms.ps1` | `bash scripts/Render-PublicationRooms.sh` |
+| Watch verified visual exports | `./scripts/Watch-PublicationRenders.ps1` | `bash scripts/Watch-PublicationRenders.sh` |
 
 The working-combinations command requires the reviewed triplet checksum, source
 catalogs and asset directory. Supply paths for its output and receipt. The relay

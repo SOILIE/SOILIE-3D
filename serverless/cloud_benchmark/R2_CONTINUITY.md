@@ -15,13 +15,69 @@ Individual records carry their actual generation dates.
 | LayoutGPT and controlled Infinigen rooms in the review | Private publication directory, `layoutgpt/rooms.jsonl.gz` and `infinigen/rooms.jsonl.gz`. Each contains 120 bedrooms and 120 living rooms. |
 | Matched comparisons | Private publication directory, `comparisons/pairs.jsonl.gz`. Use the frozen pair IDs to join review results. |
 | Source verification | Private publication directory, `verification/`. The baseline map identifies all 480 native sources, including archive members and the supplementary records for two Infinigen bedrooms. |
-| Public room downloads | `soilie3d-data-staging/files/outputs/2026-10-25/soilie/`, indexed by `catalog/files-index.json`. The June 2024 run occupies its original sibling directory. |
+| Public benchmark geometry and drawings | `soilie3d-data-staging/files/outputs/2026-10-25/soilie/`, indexed by `catalog/files-index.json`. Each benchmark record has a geometry JSON and a diagram SVG. |
 | Reviewer instructions, paired images and progress | Follow the preparation receipt and checkpoint prefix in the private manifest. The gallery and monitor both use this receipt. [Windows and Linux commands](../../scripts/REPRODUCIBILITY.md) |
 
 The dated indexes link back to the original keys. Older private comparison
 archives also hold baseline source rooms and earlier review exposure records.
 Original generation dates govern historical retention because the Cloudflare
 migration gave older objects new storage timestamps.
+
+### What the public room files contain
+
+The June 2024 run stores the ordinary SOILIE output in each room folder.
+The Blender input JSON records the coordinates supplied to the renderer.
+Two bird's-eye PNGs show the fully visible room and its imagination effect.
+Numbered PNGs supply the source frames for the animated GIF. The CSV records
+the final placements.
+
+The October campaign timed layout generation. Its observer saved the final
+placement and exited before the renderer wrote those files. The JSON in each
+benchmark folder describes measured geometry, and the SVG visualizes that
+geometry. The private AI review packets use their own standardized views.
+Verifying the benchmark index or the review packets establishes coverage for
+those artifacts only. A subsequent visual export must match the frozen room
+and keep its render time separate from the measured generation time.
+
+The 480 review pairs contain 385 distinct SOILIE rooms. A room shared by two
+comparisons has one visual export. Each published bundle lives in `render/`
+beside that room's geometry JSON and SVG. The private publication directory
+stores the link to every applicable pair and a checksum for each output under
+`render-verification/`. The review packets and the original timings have
+separate records.
+
+On the prepared workstation, run or resume the export with
+`./scripts/Render-PublicationRooms.ps1` (PowerShell) or
+`bash scripts/Render-PublicationRooms.sh` (Linux). Supply the R2 credential
+file through `SOILIE_R2_CREDENTIAL_FILE`. The private runtime map under
+`.codex/publication-render-20261209/` identifies the pinned Blender binary,
+historical assets and source for each generation group. The worker verifies
+the recorded placements before writing images, uploads one room at a time,
+reads the files back from R2, verifies catalog inclusion and clears that
+room's local staging directory. Relaunch the same command after an interruption.
+
+To build the map from the archived runtime inputs on a fresh workstation, run
+the same launcher with `--prepare`. Use `--prepare --help` for the paths to the
+cohort manifest, baseline runtime, corrected renderer, Blender and Python.
+Preparation checks their source files before creating the private overlays.
+
+Watch the distinct room count, pair coverage and four original timing groups
+with `./scripts/Watch-PublicationRenders.ps1` or
+`bash scripts/Watch-PublicationRenders.sh`. Add `--once` for a snapshot.
+
+For a 2026 visual export, validate the output directory against the final
+placement snapshot for that room. Supply the placement captured by the same
+Blender process that rendered the images as `--geometry-proof`. For a room with
+a recorded correction, use its corrected placement as the reference. Both
+commands below read local files.
+
+```powershell
+./scripts/run-method.ps1 -m serverless.benchmark.render_bundle ".codex/room/output/1" --native-final ".codex/room/frozen-final.json" --geometry-proof ".codex/room/rendered-final.json"
+```
+
+```bash
+bash scripts/run-method.sh -m serverless.benchmark.render_bundle ".codex/room/output/1" --native-final ".codex/room/frozen-final.json" --geometry-proof ".codex/room/rendered-final.json"
+```
 
 The December 8 selection completes the 480 pairs for the publication review.
 The November handoff contained 458 pairs under its original criteria. The

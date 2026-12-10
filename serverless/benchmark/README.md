@@ -215,9 +215,20 @@ that complete evidence bundle passes validation.
   `solve_state.json`; incomplete seeds advance the deterministic sequence and
   do not count toward the 40-room cohort. None of these profiles is only a
   bounding-box proposal or an image-rendering benchmark.
-- GRAINS: the paper's 1,027 seconds for 10,000 bedrooms remains a published,
-  different-hardware reference. Removed pretrained weights prevent a new run;
-  screenshots are not reconstructed as geometry.
+- GRAINS reports 94 seconds of GPU time for 10,000 bedroom hierarchies and
+  933 seconds of CPU time to convert them to placed 3D scenes. This gives
+  0.1027 seconds per bedroom averaged over that batch. Its endpoint is object
+  placement. The paper reports no PNG or animation time in that figure.
+  Compare it descriptively with SOILIE's bedroom generation times, reporting
+  local and Lambda separately. SOILIE's per-attempt elapsed time includes
+  process startup, selection, input construction and placement, with timed
+  observation overhead subtracted. The two studies used different hardware,
+  room workloads and batching. The final SOILIE cohort has 2,500 bedrooms per
+  platform, with mean generation times of 33.53 seconds locally and 20.49
+  seconds on Lambda. Report any later visual export separately. The SOILIE
+  benchmark uses the published GRAINS timing because the pretrained weights
+  for a new run were unavailable. Its geometry analyses use native scene data.
+  [Li et al., §6.1](https://www.cse.iitb.ac.in/~sidch/docs/tog2019_grains.pdf#page=9)
 
 ## Shared geometry policy
 
