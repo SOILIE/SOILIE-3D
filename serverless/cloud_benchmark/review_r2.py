@@ -79,6 +79,12 @@ class Vault:
 
     def validate_subagent_reservation(self, assignment_id, receipt):
         from serverless.cloud_benchmark.review_agent_packet import recover_dispatches
+        attempt = receipt.get('attempt', 1)
+        if type(attempt) is not int or attempt < 1:
+            raise ValueError('Invalid accepted receipt attempt')
+        if attempt > 1 and not hasattr(self, 'attempt'):
+            from serverless.cloud_benchmark.review_attempts import attempt_vault
+            return attempt_vault(self, assignment_id, attempt).validate_subagent_reservation(assignment_id, receipt)
         if sha(self.get(self.prefix + 'sealed.json')) != receipt['manifestSha256']:
             raise ValueError('Dispatch sealed manifest differs from retained receipt')
         records = recover_dispatches(self, assignment_id)
@@ -141,6 +147,12 @@ class Vault:
                 records.append(self.put_artifact(path.relative_to(root), path.read_bytes()))
         records.append(self.put_artifact('responses/' + assignment_id + '.json', response))
         manifest = {'owner': self.owner, 'assignmentId': assignment_id, 'files': records}
+        try:
+            attempt = json.loads(response).get('receipt', {}).get('attempt', 1)
+        except (ValueError, AttributeError):
+            attempt = 1
+        if type(attempt) is int and attempt > 1:
+            manifest['attempt'] = attempt
         self.put(self.prefix + 'checkpoints/' + assignment_id + '.json', json.dumps(manifest, sort_keys=True).encode())
 
     def capture(self, root, assignment_id, path):
@@ -172,10 +184,20 @@ class Vault:
         root.mkdir(parents=True, exist_ok=True)
         manifests = [json.loads(self.get(self.prefix + 'sealed.json'))]
         paginator = self.client.get_paginator('list_objects_v2')
-        for kind in ('acquisitions/', 'checkpoints/'):
-            for page in paginator.paginate(Bucket=BUCKET, Prefix=self.prefix + kind):
-                for item in page.get('Contents', []):
-                    manifests.append(json.loads(self.get(item['Key'])))
+        # A later accepted attempt contains all execution bytes. Its failed
+        # predecessor captures stay archived, while original-attempt recovery
+        # still checks acquisitions against the checkpoint byte for byte.
+        checkpoint_manifests = []
+        for page in paginator.paginate(Bucket=BUCKET, Prefix=self.prefix + 'checkpoints/'):
+            checkpoint_manifests.extend(json.loads(self.get(item['Key'])) for item in page.get('Contents', []))
+        later_accepted = {item['assignmentId'] for item in checkpoint_manifests
+                          if type(item.get('attempt')) is int and item['attempt'] > 1}
+        for page in paginator.paginate(Bucket=BUCKET, Prefix=self.prefix + 'acquisitions/'):
+            for item in page.get('Contents', []):
+                manifest = json.loads(self.get(item['Key']))
+                if manifest.get('assignmentId') not in later_accepted:
+                    manifests.append(manifest)
+        manifests.extend(checkpoint_manifests)
         for manifest in manifests:
             if manifest['owner'] != self.owner:
                 raise ValueError('Review checkpoint owner differs')
@@ -306,7 +328,14 @@ class Vault:
                 install(item)
                 sealed_response = True
         paginator = self.client.get_paginator('list_objects_v2')
-        for kind in ('acquisitions/' + assignment_id + '/', 'checkpoints/' + assignment_id + '.json'):
+        checkpoint_key = self.prefix + 'checkpoints/' + assignment_id + '.json'
+        checkpoint_entries = [entry for page in paginator.paginate(Bucket=BUCKET, Prefix=checkpoint_key)
+                              for entry in page.get('Contents', []) if entry['Key'] == checkpoint_key]
+        checkpoint_manifest = json.loads(self.get(checkpoint_key)) if checkpoint_entries else {}
+        later_accepted = type(checkpoint_manifest.get('attempt')) is int and checkpoint_manifest['attempt'] > 1
+        kinds = (('checkpoints/' + assignment_id + '.json',) if later_accepted else
+                 ('acquisitions/' + assignment_id + '/', 'checkpoints/' + assignment_id + '.json'))
+        for kind in kinds:
             for page in paginator.paginate(Bucket=BUCKET, Prefix=self.prefix + kind):
                 for entry in page.get('Contents', []):
                     if kind.startswith('checkpoints/') and entry['Key'] != self.prefix + kind:
@@ -533,6 +562,8 @@ def finalize_subagent(vault, root, assignment_id, manifest_sha, capture_dir, pac
                'deliveryPromptHash': sha((workspace / 'prompt.txt').read_bytes()),
                'instructionDelivery': {**protocol['reviewExecution']['instructionDelivery'],
                                       'requestedRubricTextSha256': reviewer['systemPromptHash']}}
+    if getattr(vault, 'attempt', 1) > 1:
+        receipt['attempt'] = vault.attempt
     if 'evidence' in assignment:
         receipt['evidenceSha256'] = digest(assignment['evidence'])
     receipt_raw = (json.dumps(receipt, ensure_ascii=False, indent=2) + '\n').encode('utf-8')

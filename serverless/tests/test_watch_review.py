@@ -98,7 +98,7 @@ class ScreenModel:
 
 
 class WatchReviewTests(unittest.TestCase):
-    def test_index_pinned_once_and_refreshes_use_only_three_paginated_listings(self):
+    def test_index_pinned_once_and_refreshes_use_only_four_paginated_listings(self):
         document, index = fixture()
         fake = ReadOnlyR2()
         vault = Vault(fake, 'a' * 64, 'owner-123')
@@ -119,7 +119,7 @@ class WatchReviewTests(unittest.TestCase):
         self.assertEqual({pending}, snapshot.captures_waiting)
         read_snapshot(vault, loaded, now)
         self.assertEqual([key], fake.gets)
-        self.assertEqual(6, len(fake.listings))
+        self.assertEqual(8, len(fake.listings))
         text = '\n'.join(frame(index, snapshot, 110, 30, now=now))
         self.assertIn('1/4', text)
         self.assertIn('5/20', text)

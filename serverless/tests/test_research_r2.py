@@ -286,6 +286,7 @@ class WorkIngestionTests(ReviewProviderTests):
                 saved = json.loads((collector / 'responses/a.json').read_bytes())
                 self.assertEqual(receipt['taskId'], saved['receipt']['taskId'])
                 self.assertEqual('codex-subagent', saved['receipt']['provider'])
+                self.assertNotIn('attempt', saved['receipt'])
                 self.assertEqual(result, finalize_subagent(vault, collector, 'a', receipt['manifestSha256'], captures,
                                                           receipt['packetPath'], receipt['packetSha256']))
 

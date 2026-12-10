@@ -97,6 +97,9 @@ class Snapshot:
     reserved_at: dict = field(default_factory=dict)
     unexpected: int = 0
     observed_at: datetime | None = None
+    attempt_reservations: set = field(default_factory=set)
+    attempt_failures: set = field(default_factory=set)
+    retrying: set = field(default_factory=set)
 
     @property
     def pending(self):
@@ -108,35 +111,32 @@ class Snapshot:
 
 
 def read_snapshot(vault, index, now=None):
-    """Publish an all-or-nothing snapshot after exactly three prefix scans."""
+    """Count accepted assignments once, independently of archived failed attempts."""
+    from serverless.cloud_benchmark.review_attempts import read_attempt_markers
     result = Snapshot()
-    paginator = vault.client.get_paginator('list_objects_v2')
-    for category in ('agent-dispatches/', 'acquisitions/', 'checkpoints/'):
-        for page in paginator.paginate(Bucket=BUCKET, Prefix=vault.prefix + category):
-            for item in page.get('Contents', []):
-                relative = item['Key'].removeprefix(vault.prefix + category)
-                parts = relative.split('/')
-                key = parts[0].removesuffix('.json') if category == 'checkpoints/' else parts[0]
-                if key not in index.rows:
-                    result.unexpected += 1
-                    continue
-                if category == 'checkpoints/' and len(parts) == 1 and relative == key + '.json':
-                    result.checkpoints.add(key)
-                elif category == 'acquisitions/' and len(parts) == 2 and re.fullmatch(r'[a-f0-9]{64}\.json', parts[1]):
-                    result.captures.add(key)
-                elif category == 'agent-dispatches/' and len(parts) == 2:
-                    if parts[1] == 'reservation.json':
-                        result.reservations.add(key)
-                        result.reserved_at[key] = item.get('LastModified')
-                    elif parts[1] == 'terminal.json':
-                        result.failures.add(key)
-                    elif parts[1] != 'failure-response.bin':
-                        result.unexpected += 1
-                else:
-                    result.unexpected += 1
-    # Both flags remain visible. Do not silently count a contradictory terminal
-    # marker as proof of a successful independently revalidated answer.
-    result.unexpected += len(result.checkpoints & result.failures) + len(result.failures - result.reservations)
+    records, result.checkpoints, result.unexpected = read_attempt_markers(vault, index.rows)
+    for key, attempts in records.items():
+        substantive = {number: state for number, state in attempts.items()
+                       if state['reserved'] or state['terminal'] or state['captured']}
+        if not substantive:
+            continue
+        for number, state in substantive.items():
+            if state['reserved']:
+                result.attempt_reservations.add((key, number))
+                result.reservations.add(key)
+            if state['terminal']:
+                result.attempt_failures.add((key, number))
+                result.unexpected += not state['reserved']
+        latest = max(substantive)
+        state = substantive[latest]
+        result.reserved_at[key] = state['reservedAt']
+        if state['terminal']:
+            result.failures.add(key)
+            result.unexpected += key in result.checkpoints
+        elif state['captured']:
+            result.captures.add(key)
+        if latest > 1 and key not in result.checkpoints and not state['terminal']:
+            result.retrying.add(key)
     result.observed_at = now or datetime.now(timezone.utc)
     return result
 
@@ -202,7 +202,8 @@ def frame(index, snapshot, width=100, height=30, colored=False, poll=15, error=N
         keys = index.dimensions[profile]
         rows.append(bar(PROFILE_LABELS[profile], len(keys & done), len(keys), width, colored))
     rows += [f'Reserved ever {len(snapshot.reservations):,} | pending {len(snapshot.pending):,}',
-             f'Captures waiting {len(snapshot.captures_waiting):,} | terminal unscored {len(snapshot.failures):,}']
+             f'Captures waiting {len(snapshot.captures_waiting):,} | terminal unscored {len(snapshot.failures):,}',
+             f'Attempts reserved {len(snapshot.attempt_reservations):,} | unusable {len(snapshot.attempt_failures):,} | retrying {len(snapshot.retrying):,}']
     footer = ['*Saved judgment checkpoints require the final answer audit.',
               (f'R2 read error ({clean(error)}); retaining last good scan.' if error else
                f'Unexpected/conflicting markers: {snapshot.unexpected}' if snapshot.unexpected else

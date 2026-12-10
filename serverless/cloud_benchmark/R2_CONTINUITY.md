@@ -315,19 +315,40 @@ python -B -m serverless.cloud_benchmark.luna_work_r2 --credentials $CredentialPa
 Copy the genuine response first. The program reads clipboard text in memory and stores its UTF-8 encoding without changing whitespace; a clipboard is text, so the stored bytes are that UTF-8 representation, not an asserted byte-for-byte copy of an underlying service response. Alternatively `--raw -` reads exact bytes from standard input without decoding, or `--raw $RawOutputFile` reads a file. Both response and UI evidence must be nonempty; the UI evidence is retained unvalidated and must actually document the visible Work session. The immutable manifest returns `captureSha256`; save it. Recover with the same global options and `recover --plan-sha256 $PlanSha256 --task $TaskId --capture-sha256 $CaptureSha256 --output $EmptyScratchDirectory`. Captures are explicitly `captured_unvalidated`; transporting an arbitrary UI file does not authenticate a model, prove a pilot, parse a layout, establish a match, or count a scene. Record actual model/effort, Work transport, prompt, raw failures and method checks and run the existing parser/renderer/matcher and pilot gates before eligibility or any final inference. No model or fallback is launched by these commands.
 
 
-## Bounded isolated-judge queue
+## Review attempts and collection
 
-Inspect the next wave in the frozen assignment order.
+The corrected publication review has 4,800 assignments. Each identifies one
+pair of rooms, one dimension and one presentation order. If an attempt ends
+without a usable judgment, a fresh GPT-6.2 Astra Max reviewer receives the same
+prompt and image. The first response that passes the frozen checks for packet
+access, execution provenance and rubric completeness counts for that assignment.
+Either room can win, a tie is valid, and the two presentation orders can disagree.
+
+Each finished attempt retains its own reservation, evidence and outcome in
+Cloudflare. A collector recovering from an interruption first checks whether
+the original reviewer finished or its response was saved. A lost acknowledgment
+alone cannot establish a failed attempt. The public results contain one file
+per accepted assignment. Report the numbers of assignments and attempts
+separately. The dated amendment records when retries began and how many
+unusable attempts had already occurred.
+[Collection amendment](https://soilie3d-web-staging.mike-cichonski.workers.dev/data/files/outputs/2026-10-25/reviews/97264c15393835e6cdedac5a9770c7f46b78ec7e8ef131351ffc41e6f19147e8/collection-policy.json)
+
+### Inspect the queue
+
+Inspect the next wave without reserving an assignment. The collector gives
+eligible retries priority and uses frozen assignment order within each group.
 
 ```powershell
-python -B -m serverless.cloud_benchmark.review_agent_packet --credentials $CredentialPath --protocol-sha256 $FrozenProtocolSha256 --owner $ExistingOwnerId queue --manifest-sha256 $SealedManifestSha256 --slots 3 --limit 3
+python -B -m serverless.cloud_benchmark.review_attempts --credentials $CredentialPath --protocol-sha256 $FrozenProtocolSha256 --owner $ExistingOwnerId plan --manifest-sha256 $SealedManifestSha256 --slots 3 --limit 3
 ```
 
-The planner defaults to three slots. Pending reservations and captures occupy slots. Completed checkpoints, terminal failures and already reserved assignments are excluded from the next wave. Use `--limit 0` for counts alone. These counts describe the remote records. The final results validator checks the scientific responses.
-
-Add `--prepare` to export neutral packets in parallel. Each gets its own scratch directory. When collection is authorized, run `begin` for each prepared assignment and spawn exactly one fresh judge with its returned arguments. The atomic R2 reservation prevents a second launch of the same case. Use `recover` to reconcile interrupted tasks and `fail` to retain a terminal unscored outcome. Keep one coordinator responsible for the total concurrency.
-
-For repeated library waves, construct `QueuePlanner(vault, manifest_sha)` once and call `.plan(slots=3, limit=3)` or `.prepare(...)`. It retains only the pinned frozen assignment order and sealed progress sets in memory. Each refresh performs an owner check and three paginated key listings, with no GETs of historical acquisition manifests, receipts, checkpoints, terminal failures, raw responses, or protocol blobs. The separate read-only terminal watcher owns interactive progress display; this queue does not launch or duplicate a monitor.
+The planner defaults to three slots. Use `--limit 0` for counts alone.
+Pending attempts occupy slots until the collector reconciles them. A verified
+checkpoint closes the assignment. Each retry receives its own atomic
+reservation and private evidence. The public judgment keeps its original
+assignment ID. For repeated inspections, construct
+`AttemptQueuePlanner(vault, manifest_sha)` once and call
+`.plan(slots=3, limit=3)`.
 
 ### Read-only terminal progress
 
@@ -342,7 +363,11 @@ the credential file identified by `SOILIE_R2_CREDENTIAL_FILE`.
 bash scripts/Watch-Reviews.sh
 ```
 
-The watcher never launches a judge, writes R2, or shows room scores. It loads the compact independently hash-pinned assignment index once, then refreshes three paginated marker-key listings every 15 seconds. `Judgments saved`, both-orientation comparisons, fully judged pairs, four condition/room groups and five dimensions describe saved checkpoint coverage; the final answer/provenance audit remains separate. Reserved, capture-waiting and terminal unscored counts are unique assignments. Up to three pending reservations show neutral identity/group/profile and time since reservation, without asserting that a child is still live or estimating internal reasoning progress.
+The watcher loads the checksum-verified assignment index and reads progress
+markers every 15 seconds. The judgment, presentation, pair, condition and
+dimension bars count accepted assignments. Attempt counters also show unusable
+attempts after their assignment succeeds. Up to three pending reservations
+show the assignment's group, dimension and elapsed time since reservation.
 
 Use **Q** to quit directly, or **Ctrl+C**. The keyboard is checked nonblockingly between R2 refreshes; raw ETX input is also accepted when a Windows terminal forwards Ctrl+C as a character. Normal cursor, console mode and screen are restored on exit. The alternate screen redraws the same width-aware rows without appending frames. Narrow/short windows clip or reduce detail and recommend resizing rather than wrapping or scrolling. A transient R2 error retains the last complete scan and retries quietly. `--once` on the Python CLI prints one plain snapshot; non-TTY output automatically uses that mode. No credential value or service exception payload is printed.
 
