@@ -193,6 +193,68 @@ class GalleryTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             gallery.reviewer_message(next(iter(by_id)), 'unknown')
 
+    def test_reference_catalog_and_case_evidence_are_frozen_and_separate(self):
+        gallery = Gallery(self.vault, self.receipt)
+        with patch('serverless.cloud_benchmark.review_gallery_data.validate_protocol_execution'):
+            protocol, rows, reviewers = gallery._load_protocol()
+        # Real campaigns allocate one reviewer per presentation stream.
+        by_id = {}
+        for row in rows.values():
+            key = row['profile'] + '-' + str(row['presentation'])
+            by_id[key] = dict(reviewers[row['profile']], reviewerId=key)
+            row['reviewerId'] = key
+            row['evidence'] = {side: {'objects': [{'id': '1', 'category': 'table'}],
+                                      'catalogPairExamples': [{'objects': ['1', '2'],
+                                          'catalogRatios': [], 'coverage': 'no_catalog_reference'}]}
+                               for side in ('left', 'right')}
+            row['evidenceSha256'] = digest(row['evidence'])
+        catalog = {'version': 'historical', 'scope': 'Illustrative only', 'products': [
+            {'id': 'unused-product', 'dimensionsIn': [1, 2, 3], 'source': 'https://example.invalid/source'}]}
+        protocol.update(reviewers=list(by_id.values()), referenceCatalog=catalog,
+                        referenceCatalogSha256=digest(catalog))
+        gallery._protocol = protocol, rows, by_id
+        self.assertEqual(catalog, gallery.reviewer_prompts()['referenceCatalog'])
+        pair = gallery.pairs[0]['id']
+        for (order, profile), key in gallery._rooms[pair][0].items():
+            row = rows[key]
+            result = gallery.reviewer_reference(row['reviewerId'], pair)
+            if profile == 'proportions':
+                self.assertEqual(row['evidence'], result['evidence'])
+                self.assertEqual(row['evidenceSha256'], result['evidenceSha256'])
+                self.assertNotIn('unused-product', json.dumps(result))
+                expected = compose_chatgpt_message(protocol, by_id[row['reviewerId']], delivery_prompt(protocol, row))
+                self.assertEqual(expected, gallery.reviewer_message(row['reviewerId'], pair))
+                row['evidence']['left']['objects'][0]['category'] = 'tampered'
+                with self.assertRaisesRegex(ValueError, 'evidence checksum'):
+                    gallery.reviewer_reference(row['reviewerId'], pair)
+            else:
+                self.assertEqual({'applicable': False}, result)
+        catalog['products'][0]['dimensionsIn'][0] = 99
+        with self.assertRaisesRegex(ValueError, 'catalog checksum'):
+            gallery.reviewer_prompts()
+
+    def test_metric_size_evidence_has_no_inferred_catalog_or_normalization(self):
+        gallery = Gallery(self.vault, self.receipt)
+        with patch('serverless.cloud_benchmark.review_gallery_data.validate_protocol_execution'):
+            protocol, rows, reviewers = gallery._load_protocol()
+        pair = gallery.pairs[0]['id']
+        assignment = rows[gallery._rooms[pair][0][1, 'proportions']]
+        assignment['reviewerId'] = 'metric-reviewer'
+        reviewers['metric-reviewer'] = dict(reviewers['proportions'], reviewerId='metric-reviewer')
+        protocol['reviewers'].append(reviewers['metric-reviewer'])
+        assignment['evidence'] = {side: {'objects': [{'id': '1', 'category': 'table'}, {'id': '2', 'category': 'chair'}],
+                                         'boxVolumesM3': {'1': .24, '2': .16},
+                                         'boxDimensionsM': {'1': {'horizontalLong': 1.2, 'horizontalShort': .4, 'height': .5},
+                                                            '2': {'horizontalLong': .5, 'horizontalShort': .4, 'height': .8}},
+                                         'volumeRatios': [{'objects': ['1', '2'], 'ratio': 1.5}]}
+                                  for side in ('left', 'right')}
+        assignment['evidenceSha256'] = digest(assignment['evidence'])
+        gallery._protocol = protocol, rows, reviewers
+        self.assertIsNone(gallery.reviewer_prompts()['referenceCatalog'])
+        self.assertEqual(assignment['evidence'], gallery.reviewer_reference('metric-reviewer', pair)['evidence'])
+        self.assertEqual(compose_chatgpt_message(protocol, reviewers['metric-reviewer'], delivery_prompt(protocol, assignment)),
+                         gallery.reviewer_message('metric-reviewer', pair))
+
     def test_side_labels_follow_sealed_assignment_and_reject_a_single_wrong_side(self):
         gallery = Gallery(self.vault, self.receipt)
         rows = {r['assignmentId']: copy.deepcopy(r) for r in self.protocol['assignments']}

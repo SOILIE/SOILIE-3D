@@ -24,6 +24,16 @@ const reviewers = profiles.flatMap(profile => [1, 2].map(number => ({
   promptHash: `prompt-${profile}-${number}`, assignmentCount: pairs.length,
 })));
 const completeMessage = (reviewer, pair) => `Complete message for ${reviewer}\nPair: ${pair}\nExact punctuation: <front> & foot.\n`;
+const catalog = { version: 'frozen-catalog', scope: 'Illustrative only, not size limits.', products: [
+  { id: 'sample-table', category: 'table', dimensionsIn: [20, 30, 40], source: 'https://example.invalid/source' },
+] };
+const caseEvidence = (reviewer, pair) => ({ left: { objects: [{ id: '1', category: 'table' }],
+  boxVolumesM3: { '1': 0.24 }, boxDimensionsM: { '1': { horizontalLong: 1.2, horizontalShort: .4, height: .5 } },
+  volumeRatios: [{ objects: ['1', '2'], ratio: 1.5 }] },
+  right: { objects: [{ id: '2', category: 'chair' }], boxVolumesM3: { '2': 0.16 },
+    boxDimensionsM: { '2': { horizontalLong: .5, horizontalShort: .4, height: .8 } }, volumeRatios: [] },
+  fixtureIdentity: `${reviewer}/${pair}` });
+let historicalCatalog = false;
 // Pixel content is immaterial here; the browser still loads and decodes an image.
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
 const requests = [];
@@ -33,9 +43,14 @@ const server = createServer((request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   const json = value => { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(value)); };
   if (path === '/') { response.setHeader('Content-Type', 'text/html'); response.end(html); }
-  else if (path === '/api/pairs') json({ pairs, profiles: profiles.map(id => ({ id, label: id.replaceAll('_', ' ') })) });
+  else if (path === '/api/pairs') json({ pairs, profiles: profiles.map(id => ({ id, label: id === 'proportions' ? 'Size' : id.replaceAll('_', ' ') })) });
   else if (path === '/api/sides') json(Object.fromEntries(pairs.map(pair => [pair.id, ['soilie', pair.baseline]])));
-  else if (path === '/api/reviewer-prompts') json({ reviewers, evidenceInstruction: 'Read only the supplied pair.', outputSchema: '{"winner":"left|right|tie"}' });
+  else if (path === '/api/reviewer-prompts') json({ reviewers, referenceCatalog: historicalCatalog ? catalog : null,
+    evidenceInstruction: 'Read only the supplied pair.', outputSchema: '{"winner":"left|right|tie"}' });
+  else if (path.startsWith('/api/reviewer-reference/')) {
+    const [, , , reviewer, pair] = path.split('/');
+    json({ applicable: true, evidence: caseEvidence(decodeURIComponent(reviewer), decodeURIComponent(pair)) });
+  }
   else if (path.startsWith('/api/reviewer-message/')) {
     const [, , , reviewer, pair] = path.split('/');
     response.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -83,7 +98,23 @@ try {
       await page.locator('#prompt-reviewer').selectOption(reviewer.reviewerId);
       await textEquals('prompt-system', reviewer.systemPrompt);
       await textEquals('prompt-instructions', reviewer.reviewPrompt);
+      assert.equal(await page.locator('#prompt-size').isVisible(), reviewer.profile === 'proportions');
+      assert.equal(await page.locator('#prompt-catalog').isVisible(), false);
     }
+    for (const reviewer of reviewers.filter(row => row.profile === 'proportions')) {
+      await page.locator('#prompt-reviewer').selectOption(reviewer.reviewerId);
+      await page.locator('#prompt-pair').selectOption('set-b:third');
+      await textEquals('prompt-reference', JSON.stringify(caseEvidence(reviewer.reviewerId, 'set-b:third'), null, 2));
+      assert.equal(await page.getByRole('table', { name: 'left metric box sizes' }).innerText(), 'Object\tCategory\tLong span (m)\tShort span (m)\tPosed height (m)\tBox volume (m³)\n1\ttable\t1.2\t0.4\t0.5\t0.24');
+      assert.equal(await page.getByRole('table', { name: 'left observed volume ratios' }).innerText(), 'First / second object\tRatio\n1 / 2\t1.5');
+      assert.equal(await page.getByRole('table', { name: 'right metric box sizes' }).innerText(), 'Object\tCategory\tLong span (m)\tShort span (m)\tPosed height (m)\tBox volume (m³)\n2\tchair\t0.5\t0.4\t0.8\t0.16');
+      assert.equal(await page.locator('#prompt-size-heading').textContent(), 'Size evidence');
+      assert.match(await page.locator('#prompt-reviewer option:checked').textContent(), /Size/);
+      assert.equal(await page.locator('#prompts-view select').count(), 2, 'Reviewer and one shared pair selector expected');
+    }
+    assert.equal(await page.locator('#prompt-size').innerText().then(text => /catalog|normaliz|smallest/i.test(text)), false);
+    assert.deepEqual(pairState(), preservedState, 'Catalog pair selection changed the viewed pair');
+    await page.locator('#prompt-reviewer').selectOption(reviewers.at(-1).reviewerId);
     await page.locator('#prompt-delivery > summary').click();
     const reviewer = reviewers.at(-1).reviewerId;
     await page.locator('#prompt-pair').selectOption('set-b:third');
@@ -108,6 +139,13 @@ try {
     await page.close();
     console.log(`Reviewer prompts UI passed at ${width}px: 10 exact prompts, complete message, keyboard tabs, preserved pair/filter/order.`);
   }
+  historicalCatalog = true;
+  const historical = await browser.newPage();
+  await historical.goto(server.address() && `http://127.0.0.1:${server.address().port}/#tab=prompts`);
+  await historical.locator('#prompt-reviewer').selectOption(reviewers[0].reviewerId);
+  await historical.locator('#prompt-catalog details > summary').click();
+  assert.equal(await historical.locator('#prompt-catalog-full').textContent(), JSON.stringify(catalog, null, 2));
+  await historical.close();
   assert.deepEqual(errors, [], 'Uncaught browser errors');
   assert.ok(requests.some(path => path.startsWith('/api/reviewer-message/')), 'Complete-message API was never used');
 } finally {

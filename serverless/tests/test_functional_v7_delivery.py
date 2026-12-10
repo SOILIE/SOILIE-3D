@@ -14,7 +14,8 @@ from serverless.cloud_benchmark.review_r2 import BUCKET, Vault, sha
 from serverless.cloud_benchmark.run_staged_pilot import command
 from serverless.cloud_benchmark.staged_pilot import (SCHEMA, STRATA, SYSTEM, delivery_prompt, digest,
                                                    load_frozen, validate_answer, write_new)
-from serverless.study import functional_rubric_v6 as v6, functional_rubric_v7 as v7, structured_rubric as v2
+from serverless.study import functional_rubric_v6 as v6, functional_rubric_v7 as v7, functional_rubric_v8 as v8
+from serverless.study import structured_rubric as v2
 from serverless.tests.test_research_r2 import MemoryR2
 from serverless.tests.test_structured_pilot import scene
 
@@ -27,7 +28,8 @@ class FunctionalV7DeliveryTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.source = self.root / 'source'
-        rooms = [scene(), deepcopy(scene())]
+        first = {**scene(), 'units': 'm'}
+        rooms = [first, deepcopy(first)]
         rooms[1]['id'] += '-other'
         for corner in rooms[1]['objects'][0]['corners']:
             corner[0] += .1
@@ -40,7 +42,7 @@ class FunctionalV7DeliveryTests(unittest.TestCase):
                            'soilieDigest': digest(rooms[0]), 'baselineDigest': digest(rooms[1])} for c in cases]
             write_new(self.source / name / 'protocol.json', {'cases': cases, 'stimulusEvidence': provenance})
 
-    def prepare(self, name, version=None, provider=None):
+    def prepare(self, name, version=v7.VERSION, provider=None):
         root = self.root / name
         config = select_review_config(provider, 'GPT-6.2 Astra', 'max') if provider else None
         prepare(self.source, root, expected_counts=dict.fromkeys(STRATA, 1),
@@ -82,6 +84,47 @@ class FunctionalV7DeliveryTests(unittest.TestCase):
             self.assertEqual(SYSTEM.replace('attached image only', 'attached image and supplied neutral case evidence only'),
                              reviewer['systemPrompt'])
         self.assertEqual(Counter({p: 2 for p in v7.PROFILES}), Counter(r['profile'] for r in current['reviewers']))
+
+    def test_five_dimension_overview_and_current_metric_size_evidence(self):
+        _, previous = self.prepare('previous-size-instructions')
+        _, current = self.prepare('current-size-instructions', version=None)
+        self.assertEqual(v8.VERSION, current['rubricVersion'])
+        self.assertNotIn('referenceCatalogSha256', current)
+        self.assertNotIn('referenceCatalog', current)
+        for before, after in zip(previous['reviewers'], current['reviewers'], strict=True):
+            profile = after['profile']
+            self.assertEqual(v8.VERSION, after['rubricVersion'])
+            self.assertEqual(before['reviewerId'], after['reviewerId'])
+            prompt = after['reviewPrompt']
+            self.assertEqual(v8.prompt(profile), prompt)
+            self.assertTrue(prompt.startswith(v8.OVERVIEW))
+            self.assertIn('2. Size —', v8.OVERVIEW)
+            self.assertEqual(5, len(v8.DIMENSION_GUIDE))
+            if profile == 'proportions':
+                self.assertIn('Your assignment — Size\n', prompt)
+                for field in ('boxDimensionsM', 'boxVolumesM3', 'volumeRatios'):
+                    self.assertIn(field, prompt)
+            elif profile == 'relationships':
+                self.assertIn('sitting at the foot of the bed', prompt)
+                self.assertNotIn('serves the person near the bed head', prompt)
+            elif profile == 'access':
+                self.assertIn('its facing alone', prompt)
+                self.assertNotIn('its heading alone', prompt)
+        for before, after in zip(previous['assignments'], current['assignments'], strict=True):
+            self.assertEqual(before['assignmentId'], after['assignmentId'])
+            self.assertNotEqual(before['deliveryPromptHash'], after['deliveryPromptHash'])
+            if after['profile'] == 'proportions':
+                for side in ('left', 'right'):
+                    evidence = after['evidence'][side]
+                    self.assertEqual({'objects', 'boxVolumesM3', 'boxDimensionsM', 'volumeRatios'}, set(evidence))
+                    checks = [obs['objects'] for obs in after['evidence']['requiredObservations'] if obs['side'] == side]
+                    self.assertCountEqual(checks, [[obj['id']] for obj in evidence['objects']] +
+                                          [pair['objects'] for pair in evidence['volumeRatios']])
+                    for field in ('objects', 'volumeRatios'):
+                        self.assertEqual(before['evidence'][side][field], evidence[field])
+            else:
+                self.assertEqual(before['evidence'], after['evidence'])
+                self.assertEqual(before['evidenceSha256'], after['evidenceSha256'])
 
     def test_every_reviewer_delivery_gallery_and_neutral_packet_preserves_order(self):
         root, protocol = self.prepare('subagent', provider='codex-subagent')

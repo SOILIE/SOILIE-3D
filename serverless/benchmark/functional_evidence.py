@@ -22,6 +22,59 @@ VERSION = 'functional-box-facts-v1'
 compact = lambda value: float(f'{float(value):.6g}')
 
 
+def metric_size_evidence(scene, scale_binding=None, *, annotation_version=None):
+    """Return metric size evidence with box dimensions and unchanged ratios.
+
+    Pixel scenes require a source-bound metres-per-pixel record. Native metric
+    scenes use a factor of one. Horizontal dimensions come from the minimum-
+    area rectangle around the posed corners' XY projection; height is their
+    world-space Z extent. Ratios come directly from the established inventory
+    calculation so their six-significant-digit representation stays identical.
+    """
+    units = scene.get('units')
+    if units == 'm':
+        if scale_binding is not None:
+            raise ValueError('Metric scenes must not have a pixel scale binding')
+        scale = 1.0
+    elif units == 'px':
+        if not isinstance(scale_binding, dict):
+            raise ValueError('Pixel scenes require metric scale evidence')
+        scale = scale_binding.get('metresPerPixel')
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or scale <= 0:
+            raise ValueError('A positive finite metres-per-pixel scale is required')
+    else:
+        raise ValueError('Metric size evidence requires scene units m or px')
+
+    prior = inventory(scene, annotation_version=annotation_version)
+    box_volumes, box_dimensions = {}, {}
+    for index, (_, bounds) in enumerate(ordered_objects(scene), 1):
+        volume_m3 = bounds.volume * (scale ** 3)
+        if not math.isfinite(volume_m3) or volume_m3 <= 0:
+            raise ValueError('Positive finite metric box volume required')
+        key = str(index)
+        box_volumes[key] = compact(volume_m3)
+        rectangle = bounds.footprint.minimum_rotated_rectangle
+        if rectangle.geom_type != 'Polygon' or rectangle.area <= 0:
+            raise ValueError('A positive-area horizontal box projection is required')
+        coordinates = list(rectangle.exterior.coords)
+        lengths = [float(np.linalg.norm(np.subtract(coordinates[i + 1], coordinates[i])))
+                   for i in range(len(coordinates) - 1)]
+        lengths.sort()
+        if len(lengths) != 4 or any(not math.isfinite(value) or value <= 0 for value in lengths):
+            raise ValueError('A finite horizontal box envelope is required')
+        horizontal_short = sum(lengths[:2]) / 2
+        horizontal_long = sum(lengths[2:]) / 2
+        height = float(bounds.high[2] - bounds.low[2])
+        dimensions = {'horizontalLong': horizontal_long * scale,
+                      'horizontalShort': horizontal_short * scale, 'height': height * scale}
+        if (not all(math.isfinite(value) and value > 0 for value in dimensions.values())
+                or dimensions['horizontalLong'] < dimensions['horizontalShort']):
+            raise ValueError('Positive finite metric box dimensions required')
+        box_dimensions[key] = {name: compact(value) for name, value in dimensions.items()}
+    return {'objects': prior['objects'], 'volumeRatios': prior['volumeRatios'],
+            'boxVolumesM3': box_volumes, 'boxDimensionsM': box_dimensions}
+
+
 def reference_catalog():
     return json.loads((Path(__file__).parents[1] / 'study/reference_volumes.json').read_bytes())
 

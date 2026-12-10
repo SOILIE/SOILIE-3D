@@ -20,7 +20,7 @@ DIMENSIONS = {
     'relationships': 'Object relationships',
     'orientation': 'Orientation',
     'access': 'Access and circulation',
-    'proportions': 'Relative size',
+    'proportions': 'Size',
     'room_function': 'Room function',
 }
 RUNNER_PATH = 'serverless/cloud_benchmark/run_full_review.py'

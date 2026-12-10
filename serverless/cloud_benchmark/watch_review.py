@@ -21,7 +21,7 @@ import time
 from serverless.cloud_benchmark.review_r2 import BUCKET, Vault, sha
 
 PROFILES = ('relationships', 'orientation', 'access', 'proportions', 'room_function')
-PROFILE_LABELS = dict(zip(PROFILES, ('Relationships', 'Orientation', 'Access / circulation', 'Relative size', 'Room function')))
+PROFILE_LABELS = dict(zip(PROFILES, ('Relationships', 'Orientation', 'Access / circulation', 'Size', 'Room function')))
 STRATA = tuple((base, room) for base in ('layoutgpt', 'infinigen_controlled') for room in ('bedroom', 'living_room'))
 STRATUM_LABELS = {('layoutgpt', 'bedroom'): 'LayoutGPT bedroom', ('layoutgpt', 'living_room'): 'LayoutGPT living',
                   ('infinigen_controlled', 'bedroom'): 'Infinigen bedroom', ('infinigen_controlled', 'living_room'): 'Infinigen living'}

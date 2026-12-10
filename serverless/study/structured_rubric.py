@@ -78,10 +78,34 @@ def schema(base):
 
 def checklist_keys(evidence, profile):
     keys = []
+    if not isinstance(evidence, dict) or not {'left', 'right'} <= set(evidence):
+        raise ValueError('Both sides are required for the observation checklist')
+    absolute_size = profile == 'proportions' and all(
+        isinstance(evidence[side], dict) and 'boxDimensionsM' in evidence[side]
+        for side in ('left', 'right'))
+    if profile == 'proportions' and any(
+            isinstance(evidence[side], dict) and 'boxDimensionsM' in evidence[side]
+            for side in ('left', 'right')) and not absolute_size:
+        raise ValueError('Absolute size evidence must be present on both sides')
+    ids_by_side = {}
     for side in ('left', 'right'):
-        ids = [row['id'] for row in evidence[side]['objects']]
-        groups = combinations(ids, 2) if profile in ('relationships', 'proportions') else ((key,) for key in ids)
-        keys.extend((side, tuple(group)) for group in groups)
+        side_evidence = evidence[side]
+        if not isinstance(side_evidence, dict) or not isinstance(side_evidence.get('objects'), list):
+            raise ValueError('Object inventory is required for both sides')
+        ids = [row.get('id') if isinstance(row, dict) else None for row in side_evidence['objects']]
+        if (any(not isinstance(key, str) or not key.isdigit() for key in ids)
+                or len(ids) != len(set(ids))):
+            raise ValueError('Object IDs must be distinct numeric strings on each side')
+        ids_by_side[side] = ids
+    if absolute_size:
+        for side in ('left', 'right'):
+            keys.extend((side, (key,)) for key in ids_by_side[side])
+    for side in ('left', 'right'):
+        ids = ids_by_side[side]
+        if profile in ('relationships', 'proportions'):
+            keys.extend((side, tuple(group)) for group in combinations(ids, 2))
+        elif not absolute_size:
+            keys.extend((side, (key,)) for key in ids)
     return keys
 
 
@@ -102,7 +126,9 @@ def validate_observations(answer, evidence, profile):
         key = row['side'], tuple(sorted(row['objects'], key=int))
         seen[key] += 1
         if profile == 'proportions' and row['severity'] == 'not_applicable':
-            raise ValueError('Every volume pair is relevant')
+            message = ('Every object and volume pair is relevant' if len(row['objects']) == 1
+                       else 'Every volume pair is relevant')
+            raise ValueError(message)
     if seen != expected:
         raise ValueError('Checklist coverage is incomplete, duplicate, or references unknown objects')
 

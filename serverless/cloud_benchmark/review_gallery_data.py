@@ -200,12 +200,15 @@ class Gallery:
 
         Read the sealed protocol rather than importing today's rubric modules:
         historical campaigns must display exactly what their reviewers received.
-        Case evidence stays in the existing per-pair message endpoint.
+        The full catalog is operator context; it is not appended to judge messages.
         """
         with self._lock:
             if self._protocol is None:
                 self._protocol = self._load_protocol()
             protocol, assignments, reviewers = self._protocol
+            catalog = protocol.get('referenceCatalog')
+            if catalog is not None and digest(catalog) != protocol.get('referenceCatalogSha256'):
+                raise ValueError('Gallery reference catalog checksum differs')
             counts = dict.fromkeys(reviewers, 0)
             for row in assignments.values():
                 reviewer = reviewers.get(row['reviewerId'])
@@ -230,6 +233,8 @@ class Gallery:
                 'protocolSha256': self.metadata['protocolSha256'],
                 'rubricVersion': protocol.get('rubricVersion'),
                 'evidenceInstruction': protocol.get('evidenceInstruction', ''),
+                'referenceCatalog': catalog,
+                'referenceCatalogSha256': protocol.get('referenceCatalogSha256'),
                 'delivery': {
                     'caseSpecific': True,
                     'description': 'Each delivery contains the reviewer reviewPrompt followed by the frozen '
@@ -240,8 +245,8 @@ class Gallery:
                 'reviewers': result,
             }
 
-    def reviewer_message(self, reviewer_id, pair_id):
-        """Resolve the reviewer's actual side order from sealed allocation."""
+    def _reviewer_assignment(self, reviewer_id, pair_id):
+        """Resolve actual side order; presentation numbers vary by dimension."""
         assignments, _ = self._room(pair_id, 0)
         with self._lock:
             if self._protocol is None:
@@ -256,7 +261,27 @@ class Gallery:
             order, profile = matches[0]
             if reviewers[reviewer_id]['profile'] != profile:
                 raise ValueError('Gallery reviewer allocation differs')
+            return order, profile, rows[assignments[order, profile]]
+
+    def reviewer_message(self, reviewer_id, pair_id):
+        """Return the unchanged composer output for the allocated side order."""
+        with self._lock:
+            order, profile, _ = self._reviewer_assignment(reviewer_id, pair_id)
             return self.message(pair_id, order, profile)
+
+    def reviewer_reference(self, reviewer_id, pair_id):
+        """Return the size evidence in this reviewer's assigned side order."""
+        with self._lock:
+            _, profile, row = self._reviewer_assignment(reviewer_id, pair_id)
+            if profile != 'proportions':
+                return {'applicable': False}
+            evidence = row.get('evidence')
+            if evidence is None:
+                return {'applicable': True, 'evidence': None}
+            if digest(evidence) != row.get('evidenceSha256'):
+                raise ValueError('Gallery case evidence checksum differs')
+            # Read the frozen measurements so the tables and exact message agree.
+            return {'applicable': True, 'evidenceSha256': row['evidenceSha256'], 'evidence': evidence}
 
     def fronts(self, pair_id, order):
         """Unblind one pair for the operator. Judge delivery never calls this method."""

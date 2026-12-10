@@ -132,7 +132,7 @@ class WatchReviewTests(unittest.TestCase):
         text = '\n'.join(frame(index, Snapshot(), 110, 30))
         for label in ('Judgments saved*', 'Both orientations*', 'Fully judged pairs*',
                       'LayoutGPT bedroom', 'LayoutGPT living', 'Infinigen bedroom', 'Infinigen living',
-                      'Relationships', 'Orientation', 'Access / circulation', 'Relative size', 'Room function',
+                      'Relationships', 'Orientation', 'Access / circulation', 'Size', 'Room function',
                       'Captures waiting 0', 'terminal unscored 0', 'require the final answer audit'):
             self.assertIn(label, text)
         self.assertIn('0/40', text)

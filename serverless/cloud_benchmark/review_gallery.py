@@ -81,9 +81,14 @@ class GalleryHandler(BaseHTTPRequestHandler):
                 self.reply(502, b'Could not verify the generator on each side.')
             return
         parts = route.split('/') if route else []
-        if len(parts) == 4 and parts[:2] == ['api', 'reviewer-message']:
+        if len(parts) == 4 and parts[0] == 'api' and parts[1] in ('reviewer-message', 'reviewer-reference'):
             try:
-                self.reply(200, self.server.gallery.reviewer_message(unquote(parts[2]), unquote(parts[3])).encode())
+                reviewer, pair = unquote(parts[2]), unquote(parts[3])
+                if parts[1] == 'reviewer-reference':
+                    self.reply(200, json.dumps(self.server.gallery.reviewer_reference(reviewer, pair),
+                                               allow_nan=False).encode(), 'application/json; charset=utf-8')
+                else:
+                    self.reply(200, self.server.gallery.reviewer_message(reviewer, pair).encode())
             except KeyError:
                 self.reply(404, b'Unknown reviewer or review pair.')
             except (ValueError, OSError, RuntimeError):

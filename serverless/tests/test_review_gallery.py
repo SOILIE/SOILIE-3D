@@ -65,6 +65,16 @@ class PacketGalleryHTTPTests(unittest.TestCase):
         status, _, body = self.request(prefix + 'api/reviewer-message/reviewer-01/set-a%3Aexample')
         self.assertEqual((status, body), (200, b'Exact\nassembled message'))
         self.data.reviewer_message.assert_called_once_with('reviewer-01', 'set-a:example')
+        self.data.reviewer_reference.return_value = {'applicable': True, 'evidence': {'left': {'catalogPairExamples': []}}}
+        status, headers, body = self.request(prefix + 'api/reviewer-reference/reviewer-01/set-a%3Aexample')
+        self.assertEqual((status, json.loads(body)), (200, self.data.reviewer_reference.return_value))
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.data.reviewer_reference.assert_called_once_with('reviewer-01', 'set-a:example')
+        self.assertEqual(self.request('/api/reviewer-reference/reviewer-01/pair')[0], 404)
+        self.assertEqual(self.request(prefix + 'api/reviewer-reference/reviewer-01/pair',
+                                      headers={'Host': 'external.invalid'})[0], 404)
+        self.data.reviewer_reference.side_effect = ValueError('unverified')
+        self.assertEqual(self.request(prefix + 'api/reviewer-reference/reviewer-01/pair')[0], 502)
         self.assertEqual(self.request('/api/reviewer-prompts')[0], 404)
         self.assertEqual(self.request(prefix + 'api/reviewer-prompts', headers={'Host': 'external.invalid'})[0], 404)
         self.data.reviewer_prompts.side_effect = ValueError('unverified')

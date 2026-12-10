@@ -10,7 +10,7 @@ $dimensionNames = [ordered]@{
     relationships = 'Object relationships'
     orientation = 'Orientation'
     access = 'Access and circulation'
-    proportions = 'Relative size'
+    proportions = 'Size'
     room_function = 'Room function'
 }
 $dimensionColors = @(81, 141, 114, 221, 209)

@@ -40,6 +40,10 @@
     .prompt-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.6; margin: 12px 0 0; }
     .prompt-card .field { margin: 14px 0 6px; }
     .prompt-card select { min-width: 0; }
+    .size-columns > section { margin-top: 20px; }
+    .size-columns table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .size-columns th, .size-columns td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+    .size-columns h3 { margin-bottom: 6px; }
     main { max-width: 1516px; margin: 0 auto; padding: 18px; }
     #notice { padding: 50px 20px; text-align: center; color: var(--muted); }
     #notice h2 { font-size: 20px; color: var(--ink); margin: 0 0 8px; }
@@ -155,10 +159,23 @@
         <div class="prompt-card">
           <label for="prompt-reviewer"><strong>Reviewer</strong></label>
           <select id="prompt-reviewer"></select>
+          <label class="field"><span>Room pair</span><select id="prompt-pair" aria-label="Room pair for reviewer evidence and exact message"></select></label>
         </div>
+        <section id="prompt-size" class="prompt-card" hidden>
+          <h2 id="prompt-size-heading">Size evidence</h2>
+          <p id="prompt-size-description">Exact evidence for the selected reviewer's assigned side order.</p>
+          <div id="prompt-size-tables" class="size-columns"></div>
+          <div id="prompt-catalog" hidden>
+            <h2>Relative size reference catalog</h2>
+            <p>The historical reviewer received the product IDs and ratios matching this room. Expand the catalog to inspect the original product dimensions and sources.</p>
+            <details><summary>Full catalog, dimensions and recorded sources</summary><pre id="prompt-catalog-full"></pre></details>
+          </div>
+          <details><summary>Exact recorded case evidence</summary><pre id="prompt-reference" tabindex="0"></pre></details>
+          <p id="prompt-reference-status" role="status"></p>
+          <button id="prompt-reference-retry" hidden>Retry size evidence</button>
+        </section>
         <details id="prompt-delivery" class="prompt-card">
           <summary>Exact message for a room pair</summary>
-          <label class="field"><span>Room pair</span><select id="prompt-pair" aria-label="Room pair for exact message"></select></label>
           <pre id="prompt-message" tabindex="0"></pre>
           <button id="prompt-message-retry" hidden>Retry message</button>
         </details>
@@ -202,7 +219,7 @@
     let sideLabels, frontRequest;
     const initial = new URLSearchParams(location.hash.slice(1));
     const state = { pairs: [], filtered: [], current: 0, order: initial.get('order') === '1' ? 1 : 0, cards: new Map(), stride: 1, loaded: false, closed: false, textPair: null, textRequest: null };
-    let activeTab = 'pairs', promptData, loadingPrompts = false, deliveryRequest;
+    let activeTab = 'pairs', promptData, loadingPrompts = false, deliveryRequest, referenceRequest;
     let frame = 0;
     let layoutWidth = 0;
     const gap = 16;
@@ -599,11 +616,14 @@
       updateReference(state.filtered[state.current]);
       if (prompts) {
         window.scrollTo(0, 0);
-        if (state.filtered[state.current]) $('prompt-pair').value = state.filtered[state.current].id;
+        if (state.filtered[state.current]) {
+          $('prompt-pair').value = state.filtered[state.current].id;
+        }
         loadPromptIndex();
-        if (promptData) loadReviewerMessage();
+        if (promptData) { loadReviewerMessage(); loadReviewerReference(); }
       } else {
         deliveryRequest?.abort();
+        referenceRequest?.abort();
         layout(false);
         goTo(state.current);
       }
@@ -617,6 +637,83 @@
         select.add(new Option(text, pair.id));
       }
       if (state.filtered[state.current]) select.value = state.filtered[state.current].id;
+    }
+
+    function renderSizeEvidence(evidence) {
+      const columns = $('prompt-size-tables');
+      columns.replaceChildren();
+      if (!evidence) return;
+      for (const side of ['left', 'right']) {
+        const data = evidence[side];
+        if (!data?.boxVolumesM3) continue; // Historical receipts retain their original evidence below.
+        const section = node('section');
+        section.append(node('h3', '', side === 'left' ? 'Left side' : 'Right side'));
+        function table(headers, rows, label) {
+          const table = node('table');
+          table.setAttribute('aria-label', label);
+          const head = node('thead'), heading = node('tr');
+          for (const text of headers) { const cell = node('th', '', text); cell.scope = 'col'; heading.append(cell); }
+          head.append(heading);
+          const body = node('tbody');
+          for (const values of rows) {
+            const row = node('tr');
+            for (const value of values) row.append(node('td', '', String(value)));
+            body.append(row);
+          }
+          table.append(head, body);
+          section.append(table);
+        }
+        const dimensions = data.boxDimensionsM;
+        // Older metric receipts may have volumes only. Never invent missing spans.
+        const headers = ['Object', 'Category', ...(dimensions ? ['Long span (m)', 'Short span (m)', 'Posed height (m)'] : []), 'Box volume (m³)'];
+        table(headers, data.objects.map(object => {
+          const span = dimensions?.[object.id];
+          return [object.id, object.category, ...(dimensions ? [span.horizontalLong, span.horizontalShort, span.height] : []), data.boxVolumesM3[object.id]];
+        }), `${side} metric box sizes`);
+        section.append(node('h3', '', 'Observed volume ratios'));
+        table(['First / second object', 'Ratio'],
+          data.volumeRatios.map(row => [row.objects.join(' / '), row.ratio]), `${side} observed volume ratios`);
+        columns.append(section);
+      }
+    }
+
+    async function loadReviewerReference() {
+      referenceRequest?.abort();
+      const reviewer = promptData?.reviewers.find(row => row.reviewerId === $('prompt-reviewer').value);
+      if (activeTab !== 'prompts' || reviewer?.profile !== 'proportions') return;
+      const pair = $('prompt-pair').value;
+      if (!pair) return;
+      const request = new AbortController();
+      referenceRequest = request;
+      const target = $('prompt-reference');
+      target.textContent = '';
+      renderSizeEvidence(null);
+      $('prompt-reference-status').textContent = 'Loading exact size evidence…';
+      target.setAttribute('aria-busy', 'true');
+      $('prompt-reference-retry').hidden = true;
+      try {
+        const response = await fetch(`api/reviewer-reference/${encodeURIComponent(reviewer.reviewerId)}/${encodeURIComponent(pair)}`,
+          { signal: request.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!request.signal.aborted) {
+          target.textContent = data.evidence == null ? '' : JSON.stringify(data.evidence, null, 2);
+          $('prompt-reference-status').textContent = data.evidence == null
+            ? 'No size evidence was recorded in this frozen delivery.' : '';
+          $('prompt-size-description').textContent = data.evidence?.left?.boxVolumesM3
+            ? "The reviewer judges each object's physical size and compares each pair's volumes. The ratio divides the first object's box volume by the second's."
+            : "Exact historical evidence for the selected reviewer's assigned side order, preserved as recorded.";
+          $('prompt-size-heading').textContent = data.evidence?.left?.boxVolumesM3 ? 'Size evidence' : 'Relative size evidence';
+          renderSizeEvidence(data.evidence);
+        }
+      } catch {
+        if (!request.signal.aborted) {
+          $('prompt-reference-status').textContent = 'Could not verify the case-specific size evidence.';
+          $('prompt-reference-retry').hidden = false;
+        }
+      } finally {
+        if (referenceRequest === request) target.removeAttribute('aria-busy');
+      }
     }
 
     async function loadReviewerMessage() {
@@ -649,6 +746,9 @@
       const reviewer = promptData.reviewers.find(row => row.reviewerId === $('prompt-reviewer').value);
       $('prompt-system').textContent = reviewer.systemPrompt;
       $('prompt-instructions').textContent = reviewer.reviewPrompt;
+      $('prompt-size').hidden = reviewer.profile !== 'proportions';
+      $('prompt-catalog').hidden = promptData.referenceCatalog == null;
+      loadReviewerReference();
       updateReference(state.filtered[state.current]);
       loadReviewerMessage();
     }
@@ -683,6 +783,9 @@
         $('prompt-evidence').textContent = data.evidenceInstruction || '';
         $('prompt-evidence-details').hidden = !data.evidenceInstruction;
         $('prompt-schema').textContent = data.outputSchema;
+        $('prompt-catalog-full').textContent = data.referenceCatalog == null
+          ? 'No full reference catalog was recorded in this frozen protocol.'
+          : JSON.stringify(data.referenceCatalog, null, 2);
         $('prompt-content').hidden = false;
         notice.hidden = true;
         promptData = data;
@@ -745,7 +848,9 @@
       $(next + '-tab').focus();
     };
     $('prompt-reviewer').onchange = showReviewer;
-    $('prompt-pair').onchange = $('prompt-delivery').ontoggle = $('prompt-message-retry').onclick = loadReviewerMessage;
+    $('prompt-reference-retry').onclick = loadReviewerReference;
+    $('prompt-pair').onchange = () => { loadReviewerReference(); loadReviewerMessage(); };
+    $('prompt-delivery').ontoggle = $('prompt-message-retry').onclick = loadReviewerMessage;
     $('next').onclick = () => goTo(state.current + 1);
     $('jump').addEventListener('change', () => {
       const value = Number($('jump').value);
@@ -785,6 +890,7 @@
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         state.closed = true;
         deliveryRequest?.abort();
+        referenceRequest?.abort();
         $('gallery-tabs').hidden = $('prompts-view').hidden = $('prompt-summary').hidden = true;
         $('pairs-view').hidden = $('summary').hidden = false;
         clearCards();

@@ -258,15 +258,29 @@ toward the foot. Preparation checks the source convention and direction before
 drawing an arrow.
 [Source conventions](FRONT_CONVENTIONS.md)
 
-Each reviewer first reads the same five questions about orientation, relative
-size, object relationships, access and circulation, and overall room function.
+Each reviewer first reads the same five questions about orientation, size,
+object relationships, access and circulation, and overall room function.
 They then receive one assignment. Orientation asks which way a marked object
 faces. Access asks whether a person has room to reach and use it. A chair can
 face its desk with too little space to pull back, or face away with ample
-clearance. Relative size compares the volume ratios of object pairs.
+clearance. Size asks about each object's physical size and the proportions of
+object pairs.
 Relationships asks how the positions of two objects support a specific use.
+For example, a surface can be useful to someone lying near the pillow or
+sitting at the foot of a bed. Its position at either end alone earns no penalty.
 Room function asks which activities the arrangement supports as a whole.
-[Exact reviewer prompts](../study/functional_rubric_v7.py)
+[Exact reviewer prompts](../study/functional_rubric_v8.py)
+
+For Size, reviewers record one observation per object about its plausible
+physical size and one per unordered object pair about their relative volumes.
+They see each box's horizontal spans and height in metres, its volume in cubic
+metres, and each pair's first-to-second volume ratio. Scaling the whole room
+changes the physical dimensions while preserving the ratios. Reviewers give a
+single verdict based on the severity and extent of the observed size problems.
+The box includes empty space, such as the space beneath a tabletop. For pixel-based LayoutGPT rooms,
+the conversion uses the shorter side of the original source floor in metres
+divided by 256. The volume conversion uses the cube of that length scale.
+[LayoutGPT scale recovery](layoutgpt_scale.py)
 
 Connected space erodes the room by 0.3 m and expands obstructions by 0.3 m for
 a 0.6 m-wide, 1.8 m-tall circular footprint. It reports the largest connected

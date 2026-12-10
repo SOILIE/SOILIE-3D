@@ -15,7 +15,7 @@ from serverless.benchmark.review_annotations import (PRESENTATION_VERSION, PREVI
 from serverless.cloud_benchmark.full_review import bucket, make_assignments, prepare, results
 from serverless.cloud_benchmark.staged_pilot import SCHEMA, STRATA, digest, write_new, record, delivery_prompt, load_frozen
 from serverless.study import functional_rubric_v3 as v3
-from serverless.study import functional_rubric_v5 as v5, functional_rubric_v6 as v6, functional_rubric_v7 as v7
+from serverless.study import functional_rubric_v5 as v5, functional_rubric_v6 as v6, functional_rubric_v8 as v8
 from serverless.study import structured_rubric as v2
 from serverless.tests.test_staged_pilot import cases
 from serverless.tests.test_structured_pilot import scene
@@ -24,6 +24,7 @@ from serverless.tests.test_structured_pilot import scene
 class FullReviewTests(unittest.TestCase):
     def test_default_and_historical_packets_use_their_own_nightstand_policy(self):
         room = scene()
+        room['units'] = 'm'
         room['objects'][1]['label'] = 'nightstand'
         scratch = Path(__file__).parents[2]/'.codex/tests'
         scratch.mkdir(parents=True, exist_ok=True)
@@ -55,10 +56,10 @@ class FullReviewTests(unittest.TestCase):
                 arrows = [n for n in svg.iter() if n.get('class') == 'front'
                           and n.get('data-direction-kind') == 'placement-heading']
                 self.assertEqual(3 if version == v5.VERSION else 0, len(arrows))
-                self.assertEqual(v7.VERSION if version is None else version, manifest['rubricVersion'])
+                self.assertEqual(v8.VERSION if version is None else version, manifest['rubricVersion'])
                 reviewer = manifest['reviewers'][0]
                 self.assertEqual(version == v5.VERSION, 'placement heading' in reviewer['reviewPrompt'].lower())
-                instructions = {None: v7, v6.VERSION: v6, v5.VERSION: v5, v3.VERSION: v3}[version]
+                instructions = {None: v8, v6.VERSION: v6, v5.VERSION: v5, v3.VERSION: v3}[version]
                 for frozen in manifest['reviewers']:
                     self.assertEqual(instructions.prompt(frozen['profile']), frozen['reviewPrompt'])
                 obj = next(o for o in manifest['assignments'][0]['evidence']['left']['objects']

@@ -130,11 +130,17 @@ The private `source-exposure.json` under
 records both flags for each pair before judging.
 
 The active preparation receipt is under
-`reviews/4ee86d1b2443b3786fa41a55a8ddbf6c7b9e19e286b329f131bfe9a3bc2b1f2b/supplements/dimension-review-v7/final-review-preparation.json`
+`reviews/a336907b292693d86b71c91b487fb934bcabc07e0bb3494ace340858176f2ef3/supplements/absolute-size-review-v8/final-review-preparation.json`
 in private R2. It records the sealed manifest, room and presentation audits, monitor
 index, and synthetic image-delivery check. The workstation launchers read the
 pinned receipt in `.codex/active-review-controls.json`. Use the receipt when
 restoring the gallery or collection on another machine.
+
+For a fresh metric-size preparation using pixel scenes, pass `--metric-scales`
+to `full_review --prepare` with the `metricScaleEvidence` mapping from the
+sealed protocol as a JSON file. Each entry binds an exact scene digest to its
+source room, floor-metadata checksum and metres-per-pixel factor. The other
+scenes carry metre coordinates directly.
 
 #### Room storage during local generation
 
@@ -271,6 +277,8 @@ The strip above the packet names the generator on each side in the current order
 Open **Reviewer prompts** and choose a reviewer to read their exact system
 prompt, review instructions, evidence instructions and required response format.
 Every reviewer sees the same five dimension definitions before their assignment.
+Select a Size reviewer and a room pair to inspect the object dimensions in metres,
+volumes in cubic metres, and pairwise ratios in that reviewer's assigned side order.
 Expand **Exact message for a room pair** to see the complete message with the
 evidence in that reviewer's assigned A/B order. All ten reviewers and all 480
 pairs are available. Returning to **Pair packets** restores the selected pair,
