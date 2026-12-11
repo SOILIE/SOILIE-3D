@@ -76,13 +76,13 @@ def rate_rows(rates, width):
 
 def finish_rows(progress):
     if progress is None:
-        return ['Finish (all time)  --', 'Finish (last 1h)  --']
+        return ['Finish (last 1h)  --', 'Finish (all time)  --']
     remaining = len(progress.index.rows) - len(progress.checkpoints.saved_at)
     if remaining == 0:
         return ['Review complete']
 
     rows = []
-    for label, rate in (('all time', progress.rates.all_time), ('last 1h', progress.rates.rolling[3600])):
+    for label, rate in (('last 1h', progress.rates.rolling[3600]), ('all time', progress.rates.all_time)):
         estimate = '--'
         if rate is not None and rate > 0:
             # Both estimates use the count and timestamp from the same successful scan.

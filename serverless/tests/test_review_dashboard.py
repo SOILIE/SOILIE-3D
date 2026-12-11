@@ -49,7 +49,7 @@ class ReviewDashboardTests(unittest.TestCase):
 
         rows = dashboard.frame(self.progress, self.health, 110, 30, now=self.now)
         rate_row = next(i for i, row in enumerate(rows) if row.startswith('Judgments/hour'))
-        self.assertEqual([all_time_row, rolling_row], rows[rate_row + 1:rate_row + 3])
+        self.assertEqual([rolling_row, all_time_row], rows[rate_row + 1:rate_row + 3])
 
         # A failed refresh keeps the last successful snapshot and its ETA, even
         # though the local clock has advanced since that scan.
@@ -57,18 +57,19 @@ class ReviewDashboardTests(unittest.TestCase):
                                        now=self.now + timedelta(hours=8))
         failed_rate_row = next(i for i, row in enumerate(failed_rows)
                                if row.startswith('Judgments/hour'))
-        self.assertEqual([all_time_row, rolling_row], failed_rows[failed_rate_row + 1:failed_rate_row + 3])
+        self.assertEqual([rolling_row, all_time_row], failed_rows[failed_rate_row + 1:failed_rate_row + 3])
 
     def test_estimated_finish_windows_are_independently_unavailable(self):
         rates = self.progress.rates
-        all_time_row, hourly_row = dashboard.finish_rows(self.progress)
+        hourly_row, all_time_row = dashboard.finish_rows(self.progress)
+        self.assertEqual(['Finish (last 1h)  --', 'Finish (all time)  --'], dashboard.finish_rows(None))
         for unavailable in (0, None):
             with self.subTest(rate=unavailable):
                 no_hour = replace(rates, rolling={**rates.rolling, 3600: unavailable})
                 no_all_time = replace(rates, all_time=unavailable)
-                self.assertEqual([all_time_row, 'Finish (last 1h)  --'],
+                self.assertEqual(['Finish (last 1h)  --', all_time_row],
                                  dashboard.finish_rows(replace(self.progress, rates=no_hour)))
-                self.assertEqual(['Finish (all time)  --', hourly_row],
+                self.assertEqual([hourly_row, 'Finish (all time)  --'],
                                  dashboard.finish_rows(replace(self.progress, rates=no_all_time)))
 
     def test_estimated_finish_reports_completed_review(self):
