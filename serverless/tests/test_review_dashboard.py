@@ -1,4 +1,5 @@
 """Operator-facing progress, status priority and terminal behavior."""
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import io
 import json
@@ -30,12 +31,45 @@ class ReviewDashboardTests(unittest.TestCase):
         rows = dashboard.frame(self.progress, self.health, 110, 30, now=self.now)
         self.assertEqual('RUNNING  Reviewing | wave 3', rows[1])
         self.assertEqual('Judgments/hour   1h 10.0  |  6h 1.7  |  24h 0.4  |  All time 0.8', rows[2])
-        self.assertEqual('Last judgment saved 2m00s ago', rows[3])
+        self.assertIn('Last judgment saved 2m00s ago', rows)
         for label, count in [('Judgments saved', '10/40'), ('Both orientations', '5/20'),
                              ('Fully judged pairs', '1/4'), ('LayoutGPT bedroom', '10/10'),
                              ('Relationships', '2/8')]:
             self.assertTrue(any(row.startswith(label) and count in row for row in rows), label)
         self.assertTrue(rows[-1].startswith('Room function'))
+
+    def test_estimated_finish_uses_all_time_rate_and_successful_scan_time(self):
+        rate = self.progress.rates.all_time
+        remaining = len(self.index.rows) - len(self.progress.checkpoints.saved_at)
+        finish = self.progress.observed + timedelta(hours=remaining / rate)
+        expected = 'Estimated finish  ' + finish.astimezone().strftime('%Y-%m-%d %H:%M %z')
+
+        rows = dashboard.frame(self.progress, self.health, 110, 30, now=self.now)
+        rate_row = next(i for i, row in enumerate(rows) if row.startswith('Judgments/hour'))
+        self.assertEqual(expected, rows[rate_row + 1])
+
+        # A failed refresh keeps the last successful snapshot and its ETA, even
+        # though the local clock has advanced since that scan.
+        failed_rows = dashboard.frame(self.progress, self.health, 110, 30, error=True,
+                                       now=self.now + timedelta(hours=8))
+        failed_rate_row = next(i for i, row in enumerate(failed_rows)
+                               if row.startswith('Judgments/hour'))
+        self.assertEqual(expected, failed_rows[failed_rate_row + 1])
+
+    def test_estimated_finish_is_unavailable_for_zero_or_unknown_rate(self):
+        for all_time in (0, None):
+            with self.subTest(all_time=all_time):
+                self.progress.rates = replace(self.progress.rates, all_time=all_time)
+                rows = dashboard.frame(self.progress, self.health, 110, 30, now=self.now)
+                rate_row = next(i for i, row in enumerate(rows) if row.startswith('Judgments/hour'))
+                self.assertEqual('Estimated finish  --', rows[rate_row + 1])
+
+    def test_estimated_finish_reports_completed_review(self):
+        all_saved = {sid: self.now for sid in self.index.rows}
+        self.progress.checkpoints = CheckpointTimes(all_saved)
+        rows = dashboard.frame(self.progress, self.health, 110, 30, now=self.now)
+        rate_row = next(i for i, row in enumerate(rows) if row.startswith('Judgments/hour'))
+        self.assertEqual('Review complete', rows[rate_row + 1])
 
     def test_cloud_read_failure_preserves_status_and_identifies_old_values(self):
         self.health.status, self.health.summary = 'stopped', 'Controller process absent'

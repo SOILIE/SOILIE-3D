@@ -377,6 +377,8 @@ comparison and room type, and by review dimension. Each accepted judgment
 counts once. Rolling rates divide the number saved in the past 1, 6 or 24
 hours by the full length of that window. The all-time rate uses elapsed time
 since the first dispatch of the active campaign, including downtime.
+The estimated finish is shown in local time. It projects the remaining
+judgments at the unrounded all-time rate as of the last successful refresh.
 
 The status line shows the local controller's phase and wave. A recorded error
 shows **FAILED**. A recorded stop or the disappearance of the controller
