@@ -74,17 +74,22 @@ def rate_rows(rates, width):
     return [label, '  |  '.join(cells[:2]), '  |  '.join(cells[2:])]
 
 
-def estimated_finish(progress):
-    if progress is not None:
-        remaining = len(progress.index.rows) - len(progress.checkpoints.saved_at)
-        if remaining == 0:
-            return 'Review complete'
-        rate = progress.rates.all_time
+def finish_rows(progress):
+    if progress is None:
+        return ['Finish (all time)  --', 'Finish (last 1h)  --']
+    remaining = len(progress.index.rows) - len(progress.checkpoints.saved_at)
+    if remaining == 0:
+        return ['Review complete']
+
+    rows = []
+    for label, rate in (('all time', progress.rates.all_time), ('last 1h', progress.rates.rolling[3600])):
+        estimate = '--'
         if rate is not None and rate > 0:
-            # Anchor to the same cloud snapshot as the rate, even during a read outage.
+            # Both estimates use the count and timestamp from the same successful scan.
             finish = progress.observed + timedelta(hours=remaining / rate)
-            return 'Estimated finish  ' + finish.astimezone().strftime('%Y-%m-%d %H:%M %z')
-    return 'Estimated finish  --'
+            estimate = finish.astimezone().strftime('%Y-%m-%d %H:%M %z')
+        rows.append(f'Finish ({label})  {estimate}')
+    return rows
 
 
 def frame(progress, health, columns, lines, *, colored=False, error=None, delayed=False, now=None, poll=15):
@@ -109,7 +114,7 @@ def frame(progress, health, columns, lines, *, colored=False, error=None, delaye
     if progress and progress.checkpoints.unexpected:
         rows.append(color('CHECK DATA  Unrecognized checkpoint records', '1;33', colored))
     rows.extend(rate_rows(progress.rates if progress else None, width))
-    rows.append(estimated_finish(progress))
+    rows.extend(finish_rows(progress))
     if progress is not None:
         index = progress.index
         done = set(progress.checkpoints.saved_at)
