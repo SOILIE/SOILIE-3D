@@ -371,13 +371,23 @@ the credential file identified by `SOILIE_R2_CREDENTIAL_FILE`.
 bash scripts/Watch-Reviews.sh
 ```
 
-The watcher loads the checksum-verified assignment index and reads progress
-markers every 15 seconds. The judgment, presentation, pair, condition and
-dimension bars count accepted assignments. Attempt counters also show unusable
-attempts after their assignment succeeds. Up to three pending reservations
-show the assignment's group, dimension and elapsed time since reservation.
+The dashboard verifies the assignment index at startup and checks Cloudflare
+for newly saved judgments every 15 seconds. It shows progress overall, by
+comparison and room type, and by review dimension. Each accepted judgment
+counts once. Rolling rates divide the number saved in the past 1, 6 or 24
+hours by the full length of that window. The all-time rate uses elapsed time
+since the first dispatch of the active campaign, including downtime.
 
-Use **Q** to quit directly, or **Ctrl+C**. The keyboard is checked nonblockingly between R2 refreshes; raw ETX input is also accepted when a Windows terminal forwards Ctrl+C as a character. Normal cursor, console mode and screen are restored on exit. The alternate screen redraws the same width-aware rows without appending frames. Narrow/short windows clip or reduce detail and recommend resizing rather than wrapping or scrolling. A transient R2 error retains the last complete scan and retries quietly. `--once` on the Python CLI prints one plain snapshot; non-TTY output automatically uses that mode. No credential value or service exception payload is printed.
+The status line shows the local controller's phase and wave. A recorded error
+shows **FAILED**. A recorded stop or the disappearance of the controller
+process shows **STOPPED**. A live controller shows **POSSIBLY STALLED** after
+35 minutes without local activity or, when a fresh Cloudflare check confirms it,
+without a saved judgment. A newly launched controller gets time to complete
+its first wave. A delayed or failed Cloudflare read has its own warning and
+leaves the last successful counts and rates on screen with their update time.
+
+Press **Q** or **Ctrl+C** to exit the dashboard. Use `-Once` in PowerShell or
+`--once` in Bash for a plain snapshot.
 
 ### Browse the frozen reviewer packets
 

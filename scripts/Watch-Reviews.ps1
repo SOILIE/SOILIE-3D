@@ -6,11 +6,11 @@ param(
     [switch]$Check
 )
 $ErrorActionPreference = 'Stop'
-$python = if ($env:SOILIE_PYTHON) { $env:SOILIE_PYTHON } else { 'python' }
-$cliArgs = @('-B', (Join-Path $PSScriptRoot 'review_controls.py'), 'watch', '--selector', $Selector,
+$runner = Join-Path $PSScriptRoot 'run-method.ps1'
+$cliArgs = @('-m', 'serverless.cloud_benchmark.review_dashboard', '--selector', $Selector,
              '--poll-seconds', "$PollSeconds")
 if ($Credentials) { $cliArgs += @('--credentials', $Credentials) }
 if ($Once) { $cliArgs += '--once' }
 if ($Check) { $cliArgs += '--check' }
-& $python @cliArgs
+& $runner @cliArgs
 exit $LASTEXITCODE

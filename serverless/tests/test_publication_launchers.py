@@ -86,6 +86,17 @@ class ReviewControlsTests(unittest.TestCase):
             self.assertEqual(value, args[args.index(flag) + 1])
         self.assertIn('--once', args)
 
+    def test_watch_wrappers_route_through_shared_method_runners(self):
+        powershell = (review_controls.ROOT / 'scripts/Watch-Reviews.ps1').read_text()
+        bash = (review_controls.ROOT / 'scripts/Watch-Reviews.sh').read_text()
+        self.assertIn("'run-method.ps1'", powershell)
+        self.assertIn("'serverless.cloud_benchmark.review_dashboard'", powershell)
+        for option in ('--selector', '--poll-seconds', '--credentials', '--once', '--check'):
+            self.assertIn(option, powershell)
+        self.assertIn('run-method.sh', bash)
+        self.assertIn('serverless.cloud_benchmark.review_dashboard', bash)
+        self.assertIn('"$@"', bash)
+
     def test_missing_watch_index_fails_before_launch(self):
         self.receipt.write_text(json.dumps({'owner': 'fixture', 'protocolSha256': 'a' * 64}))
         self.write_selector()
