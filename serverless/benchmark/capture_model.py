@@ -171,6 +171,17 @@ def main():
             raise LayoutCaptured()
         return result
 
+    if os.environ.get("SOILIE_CAPTURE_CHECKPOINT") == "1":
+        from serverless.benchmark.render_checkpoint import save_checkpoint
+        def checkpoint(og_inputs, inputs, params, colors, walls, entrance, room_fit_result=None):
+            document=json.loads(args.output.read_text(encoding="utf-8"))
+            if room_fit_result is not None:raise RuntimeError("Benchmark checkpoint cannot include website room fitting")
+            save_checkpoint(args.output.parent, og_inputs, inputs, params, colors, walls, entrance, document["stages"]["final"])
+            document["mode"]="checkpoint"
+            args.output.write_text(json.dumps(document,separators=(",",":")),encoding="utf-8")
+            raise LayoutCaptured()
+        model.render_placed_scene=checkpoint
+
     model.adjust_overlapping_objects = overlap
     model.place_room_entrance = finalize
     random.seed(args.seed)

@@ -15,7 +15,7 @@ from serverless.cloud_benchmark import authoritative as auth
 from serverless.cloud_benchmark.r2_direct_contract import PREFIX,R2_BUCKET,R2_HOST
 from serverless.cloud_benchmark.r2_direct_client import client as r2_client,presign,get_bytes,immutable_json
 
-VERSION='direct-r2-split-v1'
+VERSION='direct-r2-split-v2'
 BUDGET=25.0
 INFRA_RESERVE=1.0
 CONCURRENCY=6
@@ -28,7 +28,7 @@ def tasks_for(phase):
     if phase=='qualification':
         return [{'id':room+'-'+mode,'platform':'lambda','qualificationMode':mode,
                  'request':{'mode':'room_type','roomType':room,'objectCount':4,'seed':900100001+i,'allowDuplicates':True,'sameObjectsAcrossScenes':True}}
-                for i,room in enumerate(auth.ROOMS) for mode in ('observer-layout','observer-full')]
+                for i,room in enumerate(auth.ROOMS) for mode in ('observer-layout','observer-checkpoint')]
     if phase not in ('pilot','authoritative'):raise ValueError('Invalid direct phase')
     return [r for r in auth.allocation(8,phase,auth.PLATFORMS) if r['platform']=='lambda']
 
@@ -79,7 +79,11 @@ def verified_rows(storage,plan):
 def verify_qualification(storage,plan):
     if plan['phase']!='qualification':raise ValueError('Wrong qualification phase')
     rows={r['id']:v for r,v in verified_rows(storage,plan)}
-    for room in auth.ROOMS:compare(rows[room+'-observer-layout'],rows[room+'-observer-full'])
+    for room in auth.ROOMS:
+        checkpoint=rows[room+'-observer-checkpoint']
+        compare(rows[room+'-observer-layout'],checkpoint)
+        from serverless.benchmark.render_checkpoint import canonical_hash,layout_evidence
+        if checkpoint.get('checkpointRestore')!={'placementSha256':canonical_hash(layout_evidence(checkpoint['stages']['final'])),'exactNativeGeometryRestored':True}:raise ValueError('Native exact checkpoint reload not verified')
 
 def prepare(args,storage):
     provenance_raw=Path(args.provenance).read_bytes();provenance=json.loads(provenance_raw);psha=hashlib.sha256(provenance_raw).hexdigest();audit=json.loads(Path(args.source_audit).read_bytes())
@@ -126,7 +130,11 @@ def verify_archive(storage,archive,key):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         rows=json.loads(z.read('bundle-manifest.json'))
         if rows!=archive['files'] or set(z.namelist())!={'bundle-manifest.json',*(r['file'] for r in rows)}:raise ValueError('Render bundle manifest differs')
-        if not any(r['file'].lower().endswith('.gif') for r in rows) or not any(r['file'].lower().endswith('.png') for r in rows):raise ValueError('Full GIF and PNG missing')
+        required={'placed-scene.blend','placed-scene.json','request.json','selection.json','input.json','capture.json','worker.json','process.log'}
+        if not required<={r['file'] for r in rows}:raise ValueError('Native placement checkpoint missing')
+        from serverless.benchmark.render_checkpoint import canonical_hash,layout_evidence
+        state=json.loads(z.read('placed-scene.json'));capture=json.loads(z.read('capture.json'))
+        if state['schemaVersion']!=1 or state['placementSha256']!=canonical_hash(layout_evidence(capture['stages']['final'])):raise ValueError('Checkpoint geometry binding differs')
         for r in rows:
             h=hashlib.sha256();n=0
             with z.open(r['file']) as f:
@@ -137,7 +145,9 @@ def invoke(storage,lambda_client,p,task,intent,ledger_key):
     req={k:task['request'][k] for k in ('seed','roomType','objectCount')}; event={**req,'upload':presign(storage,intent['resultKey'],req)}
     if task.get('qualificationMode'):event['qualificationMode']=task['qualificationMode']
     candidate=p.get('renderCandidates',{}).get(task['id'])
-    if candidate:
+    if task.get('qualificationMode')=='observer-checkpoint':
+        event['renderUpload']=presign(storage,intent['resultKey'].removesuffix('.json')+'.zip',req,kind='render')
+    elif candidate:
         event.update(renderUpload=presign(storage,intent['resultKey'].removesuffix('.json')+'.zip',req,kind='render'),expectedInventory=candidate['expectedInventory'],renderCriteria=candidate['criteria'])
     response=lambda_client.invoke(FunctionName=p['configuration']['function'],InvocationType='RequestResponse',LogType='Tail',Payload=json.dumps(event).encode())
     logs=base64.b64decode(response.get('LogResult','')).decode(errors='replace'); ids=set(re.findall(r'(?:START|END|REPORT) RequestId:\s*([\da-fA-F-]{36})\b',logs));records=[x for x in logs.splitlines() if re.match(r'^REPORT RequestId:\s*[\da-fA-F-]{36}\b',x)]
@@ -153,16 +163,18 @@ def invoke(storage,lambda_client,p,task,intent,ledger_key):
         if sha!=body.get('sha256'):raise ValueError('Direct R2 content digest differs')
         row=auth.validate_artifact(json.loads(raw),task,p)
         if row.get('awsRequestId')!=receipt['awsRequestId'] or row.get('qualificationMode')!=task.get('qualificationMode'):raise ValueError('Direct result invocation identity differs')
-        if candidate and row['status']=='complete':
+        if task.get('qualificationMode')=='observer-checkpoint' and row['status']=='complete':
+            archive=row.get('renderCheckpoint');verify_archive(storage,archive,intent['resultKey'].removesuffix('.json')+'.zip');receipt['renderCheckpoint']=archive
+        elif candidate and row['status']=='complete':
             from serverless.benchmark.review_render_candidates import eligible
             expected=eligible(row['stages']['final'],candidate['criteria'])
             if row.get('reviewRenderDecision')!=expected or row.get('selection')!=candidate['expectedInventory']:raise ValueError('Review candidate evidence differs')
-            archive=row.get('renderArchive')
+            archive=row.get('renderCheckpoint')
             if expected['eligible']:
                 verify_archive(storage,archive,intent['resultKey'].removesuffix('.json')+'.zip')
-                receipt['renderArchive']=archive
+                receipt['renderCheckpoint']=archive
             elif archive is not None:raise ValueError('Unexpected ineligible review archive')
-        elif row.get('renderArchive'):raise ValueError('Unplanned full archive')
+        elif row.get('renderCheckpoint'):raise ValueError('Unplanned full archive')
         receipt.update(status=row['status'],sha256=sha,resultKey=intent['resultKey'],generationSeconds=row.get('generationSeconds'))
     immutable_json(storage,ledger_key+'/receipt.json',receipt);return receipt
 

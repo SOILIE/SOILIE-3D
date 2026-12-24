@@ -83,15 +83,16 @@ def verified_provenance():
 
 
 
-def archive_full_outputs(work,upload,request,allowed_host):
-    """Archive only actual generated files in Lambda ephemeral storage; direct R2 upload."""
+def archive_checkpoint(work,upload,request,allowed_host):
+    """Archive the actual placed native scene, not a planned rerender."""
     import zipfile
     from serverless.cloud_benchmark.r2_direct_contract import upload_exact
-    output=work/'output'; files=sorted(p for p in output.rglob('*') if p.is_file() and not p.is_symlink())
-    if not any(p.suffix.lower()=='.gif' for p in files) or not any(p.suffix.lower()=='.png' for p in files):
-        raise RuntimeError('Full render did not produce actual GIF and PNG outputs')
-    files.extend(work/name for name in ('request.json','selection.json','input.json','capture.json','worker.json','process.log') if (work/name).is_file())
-    manifest=[]; archive=work/'render-outputs.zip'
+    required=('placed-scene.blend','placed-scene.json','request.json','selection.json','input.json','capture.json','worker.json','process.log')
+    if (work/'checkpoint-restore.json').is_file():required+=('checkpoint-restore.json','checkpoint-restore.log')
+    files=[work/name for name in required]
+    if not all(p.is_file() and not p.is_symlink() and p.stat().st_size>0 for p in files):
+        raise RuntimeError('Incomplete actual native placed-scene checkpoint')
+    manifest=[]; archive=work/'placed-scene-checkpoint.zip'
     with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
         for path in files:
             rel=path.relative_to(work).as_posix(); digest=hashlib.sha256()
@@ -108,9 +109,9 @@ def lambda_handler(event, context):
     direct=os.environ.get('BENCHMARK_DIRECT_R2')=='1'
     upload=None; render_upload=None; qualification=None
     if direct:
-        if set(event) not in ({'seed','roomType','objectCount','upload'},{'seed','roomType','objectCount','upload','qualificationMode'},{'seed','roomType','objectCount','upload','renderUpload','expectedInventory','renderCriteria'}):raise ValueError('Direct benchmark requires scoped result upload')
+        if set(event) not in ({'seed','roomType','objectCount','upload'},{'seed','roomType','objectCount','upload','qualificationMode'},{'seed','roomType','objectCount','upload','qualificationMode','renderUpload'},{'seed','roomType','objectCount','upload','renderUpload','expectedInventory','renderCriteria'}):raise ValueError('Direct benchmark requires scoped result upload')
         qualification=event.get('qualificationMode')
-        if qualification not in (None,'observer-layout','observer-full'):raise ValueError('Invalid qualification mode')
+        if qualification not in (None,'observer-layout','observer-checkpoint'):raise ValueError('Invalid qualification mode')
         request=request_document({k:event[k] for k in ('seed','roomType','objectCount')})
         upload=event['upload']
         from serverless.cloud_benchmark.r2_direct_contract import validate_upload
@@ -119,11 +120,13 @@ def lambda_handler(event, context):
         if render_upload is not None:
             validate_upload(render_upload,request,os.environ['BENCHMARK_R2_HOST'],kind='render')
             if render_upload['key']!=upload['key'].removesuffix('.json')+'.zip':raise ValueError('Render archive must bind the same attempt')
-            from serverless.benchmark.review_render_candidates import validate
-            criteria=validate(event['renderCriteria'])
-            if criteria['roomType']!=request['roomType']:raise ValueError('Render criteria room mismatch')
-            expected=event.get('expectedInventory')
-            if not isinstance(expected,list) or not expected or any(not isinstance(x,str) for x in expected):raise ValueError('Frozen exact render candidate inventory required')
+            if qualification!='observer-checkpoint':
+                from serverless.benchmark.review_render_candidates import validate
+                criteria=validate(event['renderCriteria'])
+                if criteria['roomType']!=request['roomType']:raise ValueError('Render criteria room mismatch')
+                expected=event.get('expectedInventory')
+                if not isinstance(expected,list) or not expected or any(not isinstance(x,str) for x in expected):raise ValueError('Frozen exact render candidate inventory required')
+        if qualification=='observer-checkpoint' and render_upload is None:raise ValueError('Checkpoint qualifier requires scoped native output')
     else:
         request = request_document(event)
     provenance = verified_provenance()
@@ -153,12 +156,15 @@ def lambda_handler(event, context):
                    '--work', str(work), '--runtime', str(runtime),
                    '--blender', os.environ['BLENDER_PATH'], '--blender-threads', '1',
                    '--support', '--solid-mesh-overlap']
-        if qualification=='observer-full' or render_upload is not None: command.append('--full')
+        if render_upload is not None: command.append('--full')
         environment = os.environ.copy()
         environment.pop('SOILIE_ROOM_REQUEST', None)
         environment['PYTHONHASHSEED'] = '0'
         environment.pop('SOILIE_REVIEW_RENDER_CRITERIA',None)
-        if render_upload is not None:environment['SOILIE_REVIEW_RENDER_CRITERIA']=json.dumps(criteria,separators=(',',':'))
+        environment.pop('SOILIE_CAPTURE_CHECKPOINT',None)
+        if render_upload is not None:
+            environment['SOILIE_CAPTURE_CHECKPOINT']='1'
+            if qualification!='observer-checkpoint':environment['SOILIE_REVIEW_RENDER_CRITERIA']=json.dumps(criteria,separators=(',',':'))
         # Blender also consults PWD when resolving its startup .blend. Lambda
         # inherits /var/task even for a subprocess with a different cwd.
         environment['PWD'] = str(work)
@@ -206,11 +212,26 @@ def lambda_handler(event, context):
         if (work/'selection.json').exists():
             row['selection'] = json.loads((work/'selection.json').read_text())['objects']
         if direct and render_upload is not None and row['status']=='complete':
-            if row.get('selection')!=event['expectedInventory']:raise RuntimeError('Selected render inventory changed from frozen preflight')
-            from serverless.benchmark.review_render_candidates import eligible
-            decision=eligible(row['stages']['final'],criteria)
-            if row.get('reviewRenderDecision')!=decision:raise RuntimeError('Candidate matching decision differs')
-            if decision['eligible']:row['renderArchive']=archive_full_outputs(work,render_upload,request,os.environ['BENCHMARK_R2_HOST'])
+            if qualification=='observer-checkpoint':
+                # Qualify actual reload independently in Lambda; no rendering and
+                # no model placement. The generation timer already stopped.
+                restore_command=[os.environ['BLENDER_PATH'],'--background',str(work/'placed-scene.blend'),
+                                 '--threads','1','--python-exit-code','2','--python',
+                                 str(Path('/var/task/serverless/benchmark/render_checkpoint.py')),
+                                 '--','--checkpoint-dir',str(work),'--verify-only']
+                with (work/'checkpoint-restore.log').open('wb') as log:
+                    subprocess.run(restore_command,cwd=work,env=environment,stdout=log,stderr=subprocess.STDOUT,
+                                   timeout=max(1,min(120,context.get_remaining_time_in_millis()/1000-20)),check=True)
+                restore=json.loads((work/'checkpoint-restore.json').read_bytes())
+                if restore.get('exactNativeGeometryRestored') is not True:raise RuntimeError('Native checkpoint restore failed')
+                row['checkpointRestore']=restore
+                row['renderCheckpoint']=archive_checkpoint(work,render_upload,request,os.environ['BENCHMARK_R2_HOST'])
+            else:
+                if row.get('selection')!=event['expectedInventory']:raise RuntimeError('Selected render inventory changed from frozen preflight')
+                from serverless.benchmark.review_render_candidates import eligible
+                decision=eligible(row['stages']['final'],criteria)
+                if row.get('reviewRenderDecision')!=decision:raise RuntimeError('Candidate matching decision differs')
+                if decision['eligible']:row['renderCheckpoint']=archive_checkpoint(work,render_upload,request,os.environ['BENCHMARK_R2_HOST'])
         if row['status'] != 'complete':
             trace = logs.find('Traceback')
             row['errorTrace'] = logs[trace:trace+2400] if trace >= 0 else ''

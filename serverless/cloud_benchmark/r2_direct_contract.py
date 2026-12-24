@@ -36,7 +36,7 @@ def upload_exact(upload,request,raw,*,allowed_host=R2_HOST,opener=None,kind="res
     key=validate_upload(upload,request,allowed_host,kind)
     content_type="application/json" if kind=="result" else "application/zip"
     try:
-        with (opener or build_opener(NoRedirect())).open(Request(upload['url'],data=raw,method='PUT',headers={'Content-Type':content_type,'If-None-Match':'*'}),timeout=20) as result:
+        with (opener or build_opener(NoRedirect())).open(Request(upload['url'],data=raw,method='PUT',headers={'Content-Type':content_type,'If-None-Match':'*'}),timeout=120 if kind=='render' else 20) as result:
             if result.status not in (200,201,204):raise RuntimeError('Direct R2 result not accepted')
     except (HTTPError,URLError,OSError):
         # Never echo a signed URL or response body into Lambda logs.

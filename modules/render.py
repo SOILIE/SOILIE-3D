@@ -1210,7 +1210,7 @@ def adjust_windows_to_walls(chisel_walls=True):
 
 ### FOR RENDERING
 
-def take_snapshot_from_above(filepath):
+def take_snapshot_from_above(filepath, render_enabled=True):
     from modules.neutral_background import configure_scene_background
     configure_scene_background(bpy.context.scene)
     min_coord = Vector((float('inf'), float('inf'), float('inf')))
@@ -1239,7 +1239,8 @@ def take_snapshot_from_above(filepath):
     # Set render settings and filepath and render the scene
     bpy.context.scene.render.image_settings.file_format = 'PNG'
     bpy.context.scene.render.filepath = filepath
-    bpy.ops.render.render(write_still=True)
+    if render_enabled:
+        bpy.ops.render.render(write_still=True)
     # Reset the original camera, then unlink and delete the new camera
     bpy.context.scene.camera = original_camera
     bpy.data.objects.remove(camera_object, do_unlink=True)
@@ -1515,7 +1516,7 @@ def set_imagination_objects_opaque(
 
 def take_opaque_snapshot_from_above(
         filepath, assets_in_order, colors, lights,
-        max_lum_lamp, max_lum_window):
+        max_lum_lamp, max_lum_window, render_enabled=True):
     """Capture an evidence still only after restoring the complete scene."""
 
     # Keep the restoration immediately adjacent to the render.  The animation
@@ -1523,7 +1524,10 @@ def take_opaque_snapshot_from_above(
     # can silently turn a birds-eye evidence image into a five-object view.
     set_imagination_objects_opaque(
         assets_in_order, colors, lights, max_lum_lamp, max_lum_window)
-    take_snapshot_from_above(filepath)
+    if render_enabled:
+        take_snapshot_from_above(filepath)
+    else:
+        take_snapshot_from_above(filepath, render_enabled=False)
 
 
 def apply_colors_to_objects(colors):
@@ -1694,6 +1698,11 @@ def visualize(inputs):
 
     entrance = place_room_entrance(inputs)
 
+    return render_placed_scene(og_inputs, inputs, params, colors, walls, entrance, room_fit_result)
+
+
+def render_placed_scene(og_inputs, inputs, params, colors, walls, entrance, room_fit_result=None, frame_indices=None):
+    """Render an already placed native scene without regenerating layout."""
     # Add light for any lamps, if present
     lights, max_lum_lamp, max_lum_window = add_light_to_lamps_and_windows()
 
@@ -1717,11 +1726,19 @@ def visualize(inputs):
     random.shuffle(objects_in_order)
     assets_in_order = [inputs[obj_name]['asset_name'] for obj_name in objects_in_order]
 
+    # Native output shots: 0 ordinary still, 1..4N animation, 4N+1 imagined still.
+    # On continuation, replay the same cheap focus transitions but render only
+    # the chosen disjoint shots. Normal rendering is unchanged.
+    total_shots=4*len(assets_in_order)+2
+    selected=set(range(total_shots)) if frame_indices is None else set(frame_indices)
+    if not selected or not selected<=set(range(total_shots)):
+        raise ValueError("Invalid native render shot selection")
+
     # Evidence captures are intentionally all-object views, independent of the
     # five-item imagination animation that follows.
     take_opaque_snapshot_from_above(
         f'output/{curr_out_folder}/01_birds_eye_view.png',
-        assets_in_order, colors, lights, max_lum_lamp, max_lum_window)
+        assets_in_order, colors, lights, max_lum_lamp, max_lum_window, render_enabled=(0 in selected))
 
     # Save original inputs as JSON
     json.dump(og_inputs,open(f'output/{curr_out_folder}/00_blender_inputs.json','w'))
@@ -1779,9 +1796,12 @@ def visualize(inputs):
                 obj_i, assets_in_order, i, fpo, colors, lights,
                 max_lum_lamp, max_lum_window)
             # Render/save snapshots for gif animation
-            filepath = generateFileName(f'output/{curr_out_folder}/{filename}_0001.png')
-            bpy.data.scenes['Scene'].render.filepath = filepath
-            bpy.ops.render.render(write_still=True)
+            shot=obj_i*fpo+i+1
+            if shot in selected:
+                filepath=(generateFileName(f'output/{curr_out_folder}/{filename}_0001.png')
+                          if frame_indices is None else generateFileName(f'output/{curr_out_folder}/{filename}_{shot:04d}.png'))
+                bpy.data.scenes['Scene'].render.filepath=filepath
+                bpy.ops.render.render(write_still=True)
 
     # The render loop ends three quarters through the last-to-first handoff.
     # Reapply a settled state so the imagination-effect still has exactly the
@@ -1790,7 +1810,7 @@ def visualize(inputs):
         len(assets_in_order) - 1, assets_in_order, 0, fpo, colors, lights,
         max_lum_lamp, max_lum_window)
     take_snapshot_from_above(
-        f'output/{curr_out_folder}/02_birds_eye_view.png')
+        f'output/{curr_out_folder}/02_birds_eye_view.png', render_enabled=(total_shots-1 in selected))
 
     # Recency remesh modifiers intentionally alter displayed geometry. Remove
     # them before recording scientific output dimensions, then serialize every
@@ -1811,6 +1831,9 @@ def visualize(inputs):
         "filename":filename,
         "data": output,
         "entrance": entrance}
+    if frame_indices is not None:
+        result_dict["renderedFrameIndices"]=sorted(selected)
+        result_dict["totalShots"]=total_shots
     if room_fit_result is not None:
         result_dict['room'] = room_fit_result
     result_json = json.dumps(result_dict)
@@ -1833,6 +1856,7 @@ def visualize(inputs):
 
     ## Print output to return it to triggering script
     print(result_json) # Print the JSON string to stdout
+    return result_dict
 
 
 if __name__=="__main__":
