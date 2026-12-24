@@ -280,7 +280,7 @@ Relationships asks how the positions of two objects support a specific use.
 For example, a surface can be useful to someone lying near the pillow or
 sitting at the foot of a bed. Its position at either end alone earns no penalty.
 Room function asks which activities the arrangement supports as a whole.
-[Exact reviewer prompts](../study/functional_rubric_v8.py)
+[Exact reviewer prompts](../study/functional_rubric_v9.py)
 
 For Size, reviewers record one observation per object about its plausible
 physical size and one per unordered object pair about their relative volumes.

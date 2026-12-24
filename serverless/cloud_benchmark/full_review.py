@@ -26,7 +26,8 @@ from serverless.study import functional_rubric_v4 as inventory_rubric
 from serverless.study import functional_rubric_v5 as heading_rubric
 from serverless.study import functional_rubric_v6 as modeled_front_rubric
 from serverless.study import functional_rubric_v7 as five_dimension_rubric
-from serverless.study import functional_rubric_v8 as current_rubric
+from serverless.study import functional_rubric_v8 as metric_rubric
+from serverless.study import functional_rubric_v9 as current_rubric
 
 from serverless.cloud_benchmark.review_provider import (
     apply_review_config, select_review_config, validate_review_config, execution_artifact_audit,
@@ -35,7 +36,7 @@ from serverless.cloud_benchmark.review_provider import (
 
 SEED = 'functional-use-v3-full-counterbalanced'
 SUPPORTED_RUBRICS = (rubric.VERSION, inventory_rubric.VERSION, heading_rubric.VERSION,
-                     modeled_front_rubric.VERSION, five_dimension_rubric.VERSION, current_rubric.VERSION)
+                     modeled_front_rubric.VERSION, five_dimension_rubric.VERSION, metric_rubric.VERSION, current_rubric.VERSION)
 
 
 def validate_review_floor(scene):
@@ -134,16 +135,19 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
         raise ValueError('Unknown full-review rubric')
     if (rubric_version == inventory_rubric.VERSION) != (catalog is not None):
         raise ValueError('The inventory review requires its audited expanded catalog')
-    metric_v8 = rubric_version == current_rubric.VERSION
+    metric_v8 = rubric_version in (metric_rubric.VERSION, current_rubric.VERSION)
+    if rubric_version == current_rubric.VERSION:
+        dark_background = True
     if metric_v8 and catalog is not None:
-        raise ValueError('The v8 metric-size review does not use a reference catalog')
+        raise ValueError('The metric-size review does not use a reference catalog')
     if not metric_v8 and metric_scales is not None:
-        raise ValueError('Metric scale evidence is only supported by the v8 review')
-    modeled_fronts = rubric_version in (modeled_front_rubric.VERSION, five_dimension_rubric.VERSION, current_rubric.VERSION)
+        raise ValueError('Metric scale evidence requires a metric-size review')
+    modeled_fronts = rubric_version in (modeled_front_rubric.VERSION, five_dimension_rubric.VERSION, metric_rubric.VERSION, current_rubric.VERSION)
     opposite_obliques = modeled_fronts or rubric_version == heading_rubric.VERSION
     instructions = {heading_rubric.VERSION: heading_rubric,
                     modeled_front_rubric.VERSION: modeled_front_rubric,
                     five_dimension_rubric.VERSION: five_dimension_rubric,
+                    metric_rubric.VERSION: metric_rubric,
                     current_rubric.VERSION: current_rubric}.get(rubric_version, rubric)
     if dark_background and not modeled_fronts:
         raise ValueError("Charcoal presentation requires the modeled-front rubric")
@@ -218,7 +222,7 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
     system = SYSTEM.replace('attached image only', 'attached image and supplied neutral case evidence only')
     for index, profile in enumerate(p for p in rubric.PROFILES for _ in range(2)):
         exact = instructions.prompt(profile)
-        dimension_version = current_rubric.version(profile) if instructions is current_rubric else instructions.VERSION
+        dimension_version = instructions.version(profile) if instructions in (metric_rubric,current_rubric) else instructions.VERSION
         if catalog is not None:
             exact = inventory_rubric.prompt(profile)
             dimension_version = inventory_rubric.version(profile)

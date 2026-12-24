@@ -10,13 +10,13 @@ import math
 import numpy as np
 from serverless.benchmark.review_annotations import DARK_PRESENTATION_VERSION
 from serverless.benchmark.stimuli import diagram,digest
-from serverless.benchmark.functional_evidence import task_evidence
+from serverless.benchmark.numbered_evidence import inventory
 from serverless.benchmark.geometry import room_geometry
 from shapely.geometry import Point
-from serverless.study import functional_rubric_v8 as primary
+from serverless.study import functional_rubric_v9 as primary
 
-VERSION='native-entrance-supplement-v2'
-PROFILES=('access','room_function')
+VERSION='native-entrance-supplement-v3'
+PROFILES=(primary.DOOR_PROFILE,)
 
 
 def _positions(scene,native_record=None):
@@ -84,37 +84,29 @@ def prompt(profile):
         'better nor worse. Evaluate the actual routes and the severity of their limitations, not a door count, a '
         'sum of doorway defects, or a percentage of clear doors. If the accessible routes and functional consequences '
         'are comparable, choose tie even when the doorway counts differ. Do not score source/model identity.')
-    criteria=('For each doorway, examine whether it connects to the room interior and permits reasonable approach '
-              'to usable furniture regions. Assess which regions are reachable via at least one usable entrance, '
-              'and how straightforward the internal routes are. A single clear entrance may offer excellent access; '
-              'additional doors matter only insofar as they provide genuinely useful alternatives, or introduce '
-              'a consequential local obstruction or circulation conflict. Another usable entrance may mitigate, '
-              'but does not erase, a specific obstructed entrance; assess its actual consequence rather than '
-              'counting it as an automatic room-level penalty. Contrast clear routes, local obstructions, dead ends '
-              'and detours; describe uncertainty where boxes cannot establish actual access. Judge access and '
-              'circulation, not furniture quality.'
-              if profile=='access' else
-              'Judge the activities supported by the furniture actually present. Consider whether those activity '
-              'areas are reachable from at least one marked doorway and whether their use interferes with transit '
-              'to another area or along a plausible path between entrances. An activity does not need a separate '
-              'door, and access by one usable route can be sufficient. Additional entrances affect room function '
-              'only if they materially improve activity use or create a genuine conflict with an activity. Do not '
-              'infer traffic volume, household use or room connections outside the diagram. Loss of a usable '
-              'activity matters more than a modest inconvenience. Do not simply add up door or furniture counts '
-              'or repeat the access score.')
-    return '\n\n'.join((common,criteria,primary.DIMENSIONS[profile],primary.previous.READING,
-        'Return one comparison (left/right/tie), a concise explanation referencing each room, and uncertainty about any doorway or activity that cannot be resolved from the evidence.'))
+    criteria=('For each doorway, assess the route between its marked position and usable regions of the room. '
+        'Consider entry or exit obstruction, detours or dead ends from the marked position, and connectivity to the room interior. '
+        'A single clear entrance may offer excellent access. Additional doors matter only insofar as they provide genuinely '
+        'useful alternatives or create a consequential local circulation conflict. Another usable entrance may mitigate, '
+        'but does not erase, a specific obstructed entrance; assess its actual consequence. '
+        'Do not score local furniture operating clearance, object facing, general internal circulation or overall room '
+        'activities independently of the entrance route. Include furniture only when it materially obstructs or supports a '
+        'route from a marked doorway. Uncertain route feasibility is uncertain rather than automatically blocked. '
+        'Do not infer traffic volume, exterior connections or building-code compliance.')
+    label,_=primary.DIMENSION_GUIDE[profile]
+    return '\n\n'.join((primary.OVERVIEW, f'Your assignment â€” {label}', common, criteria,primary.previous.previous.READING,
+        'Return one comparison (left/right/tie), a concise explanation referencing each room, and uncertainty about any doorway route that cannot be resolved from the evidence.'))
 
 
 def build_pair(pair_id,soilie,infinigen,native_record):
-    if soilie['model']!='soilie' or infinigen['model']!='infinigen_controlled':raise ValueError('Exact SOILIE–Infinigen pair required')
+    if soilie['model']!='soilie' or infinigen['model']!='infinigen_controlled':raise ValueError('Exact SOILIEÃ¢â‚¬â€œInfinigen pair required')
     positions={};sources={};images={};facts={}
     for scene,native in ((soilie,None),(infinigen,native_record)):
         model=scene['model']; p,prov=_positions(scene,native); positions[model]=p
         sources[model]={'sceneId':scene['id'],'sceneSha256':digest(scene),'nativeDoorEvidence':prov,'nativePositionsM':p}
         raw=diagram(scene,numbered=True,clear_fronts=True,annotation_version=DARK_PRESENTATION_VERSION,entrance_centers=p).encode()
         images[model]={'svg':raw,'sha256':hashlib.sha256(raw).hexdigest()}
-        facts[model]={profile:{**task_evidence(scene,profile,annotation_version=DARK_PRESENTATION_VERSION),'markedEntrances':len(p)} for profile in PROFILES}
+        facts[model]={profile:{'objects':inventory(scene,annotation_version=DARK_PRESENTATION_VERSION)['objects'], 'markedEntrances':len(p), 'entrancePositionsM':p} for profile in PROFILES}
     rows=[]; sides={}
     for profile in PROFILES:
         for orientation,(left,right) in enumerate((('soilie','infinigen_controlled'),('infinigen_controlled','soilie'))):
@@ -156,11 +148,18 @@ def prepare_campaign(pairs,scenes,native_collections,output,expected_pairs):
         native=record_for_scene(i,native_collections)
         _positions(s);_positions(i,native)
         if s.get('model')!='soilie' or i.get('model')!='infinigen_controlled':raise ValueError('Wrong supplement model')
-        prepared.append((pair,s,i,native))
+        room_type=pair.get('roomType',s.get('roomType',i.get('roomType')))
+        if room_type not in ('bedroom','living_room'):
+            raise ValueError('Supplement pair requires the recorded matched room type')
+        for scene in (s,i):
+            if scene.get('roomType') not in (None,room_type):
+                raise ValueError('Supplement room type differs from the matched pair')
+        prepared.append((pair,s,i,native,room_type))
     output.mkdir(parents=True);(output/'images').mkdir()
     assignments=[];image_index={}
-    for pair,s,i,native in prepared:
+    for pair,s,i,native,room_type in prepared:
         bundle=build_pair(pair['pairId'],s,i,native); records[pair['pairId']]=bundle['privateSources']
+        records[pair['pairId']]['roomType']=room_type
         for image in bundle['images'].values():
             key=image['sha256']; name='images/'+key+'.svg'
             if key not in image_index:
@@ -174,11 +173,11 @@ def prepare_campaign(pairs,scenes,native_collections,output,expected_pairs):
             assignments.append(row)
     assignments.sort(key=lambda row:row['assignmentId'])
     private={'version':VERSION,'pairs':records}
-    manifest={'version':VERSION,'expectedPairs':expected_pairs,'expectedJudgments':4*expected_pairs,
+    manifest={'version':VERSION,'expectedPairs':expected_pairs,'expectedJudgments':2*expected_pairs,
               'profiles':list(PROFILES),'assignments':assignments,'images':image_index,
               'privateSourceSha256':digest(private),'responseSchema':RESPONSE_SCHEMA,
               'status':'prepared-no-judgments'}
-    if len(assignments)!=4*expected_pairs or len({r['assignmentId'] for r in assignments})!=len(assignments):raise AssertionError('Counterbalanced cohort differs')
+    if len(assignments)!=2*expected_pairs or len({r['assignmentId'] for r in assignments})!=len(assignments):raise AssertionError('Counterbalanced cohort differs')
     for filename,doc in (('private-sources.json',private),('manifest.json',manifest)):
         (output/filename).write_text(json.dumps(doc,sort_keys=True,indent=2),encoding='utf-8')
     return manifest

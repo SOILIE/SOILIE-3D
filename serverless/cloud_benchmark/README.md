@@ -419,7 +419,7 @@ eligible cases, report that count; do not loosen matching to fill a quota.
 Ten independent review contexts cover five dimensions, two contexts each:
 orientation, size, relationships, access and circulation, and room function.
 Size reviewers check physical dimensions per object and volume ratios per
-pair, then return one judgment. [Current review instructions](../study/functional_rubric_v8.py)
+pair, then return one judgment. [Current review instructions](../study/functional_rubric_v9.py)
 
 Frozen packets retain the exact prompt and method-blind three-view illustrations with
 within-room volume annotations. Sessions independently shuffle and balance
