@@ -107,6 +107,10 @@ def archive_checkpoint(work,upload,request,allowed_host):
 def lambda_handler(event, context):
     import boto3
     direct=os.environ.get('BENCHMARK_DIRECT_R2')=='1'
+    if direct and 'visualShard' in event:
+        from serverless.cloud_benchmark.visual_shard import run_visual_shard
+        verified_provenance()
+        return run_visual_shard(event,context,os.environ['SOILIE_RUNTIME_DIR'],os.environ['BENCHMARK_R2_HOST'])
     upload=None; render_upload=None; qualification=None
     if direct:
         if set(event) not in ({'seed','roomType','objectCount','upload'},{'seed','roomType','objectCount','upload','qualificationMode'},{'seed','roomType','objectCount','upload','qualificationMode','renderUpload'},{'seed','roomType','objectCount','upload','renderUpload','expectedInventory','renderCriteria'}):raise ValueError('Direct benchmark requires scoped result upload')
