@@ -253,7 +253,15 @@ def load_plan(root, verify_runtime=True):
         from serverless.cloud_benchmark.repair_continuation import validate
         return validate(plan, root, verify_runtime=verify_runtime, metadata_only=not verify_runtime)
     platforms = plan_platforms(plan)
-    if plan['requests'] != allocation(plan['maxObjectCount'], plan['phase'], platforms):
+    if plan.get('mixedAllocationSha256') is not None:
+        mixed = allocation(8, 'authoritative', PLATFORMS)
+        if (platforms != ('local',) or plan['phase'] != 'authoritative'
+                or plan['maxObjectCount'] != 8 or plan['mixedAllocationSha256'] != digest(mixed)):
+            raise ValueError('Invalid frozen mixed local-half allocation')
+        expected_requests = [task for task in mixed if task['platform'] == 'local']
+    else:
+        expected_requests = allocation(plan['maxObjectCount'], plan['phase'], platforms)
+    if plan['requests'] != expected_requests:
         raise ValueError('Frozen requests differ from the fixed allocation')
     config = plan['configuration']
     if platforms == ('local',):
@@ -335,6 +343,9 @@ def prepare(args):
             raise ValueError('Local/Lambda parity must cover each supported count and room type')
         gates = {'pilotPlanSha256': pilot['planSha256'], 'paritySha256': file_digest(args.parity),
                  'fixturesSha256': passed_gate(args.fixtures, snapshot['provenanceSha256'], 'Fixtures', FIXTURE_CHECKS)}
+    mixed_local_half = getattr(args, 'mixed_local_half', False)
+    if mixed_local_half and (platforms != ('local',) or args.phase != 'authoritative' or args.max_count != 8):
+        raise ValueError('Mixed local half requires the local-only 3–8 authoritative preparation')
     body = {'schemaVersion': 1, 'phase': args.phase, 'maxObjectCount': args.max_count,
             'platforms': list(platforms), 'configuration': configuration, 'gates': gates,
             'requests': allocation(args.max_count, args.phase, platforms),
@@ -348,6 +359,11 @@ def prepare(args):
         body['timingPolicy'] = ('Per-scene generation through support settlement; observation and archival excluded. '
             'Controller session/calendar times include dispatch and archival. Retain local per-scene, active parallel '
             'session and calendar times separately; Lambda timing, cost and parity remain deferred.')
+    if mixed_local_half:
+        mixed = allocation(8, 'authoritative', PLATFORMS)
+        body['requests'] = [task for task in mixed if task['platform'] == 'local']
+        body['mixedAllocationSha256'] = digest(mixed)
+        body['cloudParity']['reason'] = 'Direct-R2 Lambda half uses the same frozen mixed allocation; parity still must be verified before analysis.'
     body['planSha256'] = digest(body)
     path = args.root / 'plan.json'
     if path.exists():
@@ -454,6 +470,14 @@ def verify_completed(root, plan, platform_name, rows, *, client=None):
         artifact = (verify_attempt_evidence(root, row, plan) if client is None
                     else verify_attempt_evidence(root, row, plan, client=client))
         if row['status'] != 'complete':
+            if platform_name == 'local' and plan.get('mixedAllocationSha256') and row['status'] == 'failed':
+                from serverless.cloud_benchmark.corrected_outcomes import native_local_failure_metadata
+                if not isinstance(artifact, dict):
+                    raise ValueError('Missing native evidence for failed local attempt')
+                validate_artifact(artifact, tasks[row['requestId']], plan)
+                failure = native_local_failure_metadata(artifact)
+                if not failure or any(row.get(key) != value for key, value in failure.items()):
+                    raise ValueError('Unreconciled native local refusal')
             continue
         validate_artifact(artifact, tasks[row['requestId']], plan)
         if row['requestId'] in complete:
@@ -472,6 +496,14 @@ def pending_tasks(plan, platform_name, rows, retry_ids=()):
     if any(row['status'] in UNCERTAIN for row in rows):
         raise ValueError('Reconcile every uncertain invocation before dispatching another request')
     latest = {row['requestId']: row for row in rows}
+    if plan.get('mixedAllocationSha256') and platform_name == 'local':
+        if retry_ids or len(latest) != len(rows):
+            raise ValueError('Mixed-half primary attempts may not be retried or substituted')
+        if any(row['status'] != 'complete' and not (
+                row['status'] == 'failed' and (row.get('terminalFailure') == 'native-placement-timeout'
+                or row.get('modelFailure'))) for row in rows):
+            raise ValueError('Unreconciled mixed-half primary attempt')
+        return [task for task in plan['requests'] if task['id'] not in latest]
     failed = {key for key, row in latest.items() if row['status'] == 'failed'}
     retry_ids = set(retry_ids)
     if retry_ids != failed:
@@ -556,6 +588,9 @@ def finish_local(root, plan, attempt, returncode):
         attempt.update(artifact=path.relative_to(root).as_posix(), sha256=file_digest(path))
     row = validate_artifact(load_artifact(root, attempt, plan), task, plan)
     attempt.update(status=row['status'])
+    if plan.get('mixedAllocationSha256') and row['status'] == 'failed':
+        from serverless.cloud_benchmark.corrected_outcomes import native_local_failure_metadata
+        attempt.update(native_local_failure_metadata(row))
     if returncode and row['status'] == 'complete':
         raise ValueError('Worker exited unsuccessfully after writing completed evidence')
     archive_attempt(root, attempt, plan)
@@ -619,7 +654,9 @@ def local_run(args, plan):
                 except Exception as error:
                     attempt.update(status='unknown', error=str(error))
                 attempt['finishedAt'] = datetime.now(UTC).isoformat()
-                stopping |= attempt['status'] != 'complete'
+                terminal_refusal = (bool(plan.get('mixedAllocationSha256')) and attempt['status'] == 'failed'
+                    and (attempt.get('terminalFailure') == 'native-placement-timeout' or bool(attempt.get('modelFailure'))))
+                stopping |= attempt['status'] != 'complete' and not terminal_refusal
                 write_json(path, ledger)
             if not active:
                 # Archival can outlast every child in a wave. An empty pool is
@@ -1105,6 +1142,8 @@ def main():
     freeze_parser.add_argument('--max-count', type=int, choices=[7, 8], default=8)
     freeze_parser.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=list(PLATFORMS),
                                help='Freeze local-only or the ordered local lambda condition')
+    freeze_parser.add_argument('--mixed-local-half', action='store_true',
+                               help='Freeze only the local half of the exact mixed 3–8 allocation, not separately seeded local-only requests')
     freeze_parser.add_argument('--archive-date',
                                help='Frozen public S3 output date; pilots and exact logs stay private')
     for name in ('runtime', 'provenance', 'blender', 'source-audit'):

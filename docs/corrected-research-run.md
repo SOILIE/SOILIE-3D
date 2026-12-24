@@ -11,6 +11,37 @@ The research runtime uses the full exact 864-frame annotation corpus and indepen
 
 The palette, verified source receipt and eligibility records are preserved under content-addressed private research storage. Do not use legacy colour data for this run. The research controllers retain exact provenance, native placement captures and explicit failures. This source-only commit is not a production deployment: the historical AWS hydration path must not deploy an incomplete or stale research palette.
 
+### Corrected primary-attempt accounting
+
+Freeze the local half with the explicit --mixed-local-half option on the
+authoritative local-only preparation path. It uses the exact local requests of
+the same 10,000-request allocation as the direct-R2 Lambda half; the legacy
+local-only seed allocation must not be used. This option does not start a run
+or supply the private Cloudflare archive transport. Do not dispatch local
+requests until the quiet period, native parity, and direct private archival
+are ready.
+
+The primary bank records each frozen request exactly once as a verified
+successful layout, a native placement timeout, or an explicit native geometry
+refusal. An unsettled, missing, duplicated, or infrastructure-failed receipt
+prevents finalization. Terminal refusals count toward attempt completion but
+never enter geometry measurements or the successful-layout timing sample.
+Any longer-timeout diagnostic is separately identified and cannot replace the
+original 900-second outcome.
+
+The corrected source-specific readers are
+r2_observer_recovery.iter_primary_outcomes and
+corrected_outcomes.iter_local_primary_outcomes. Pass their reconciled streams
+and the exact canonical baseline measurement bank to
+corrected_outcomes.compile_corrected_measurements; it returns private cohort
+metadata and measured bytes without writing files. The output separates the
+10,000 attempted-layout denominator from the actual successful-layout count.
+The explicit review option --matching-policy publication-uniform-v2
+requires this exact reconciled ledger and every eligible successful layout.
+The legacy evidence/release commands remain historical and must not be used
+to publish the corrected run. Pair, rendering, and release handling must be
+qualified against the new ledger before judgment collection or publication.
+
 ## Frozen secondary analysis
 
 Every newly prepared reviewer prompt lists the same six dimensions: orientation, size, relationships, general accessibility/circulation, room function, and doorway accessibility. The primary furniture-only protocol assigns the first five on all 480 matched pairs, including LayoutGPT. The sixth is evaluated only in the separate SOILIEÃ¢â‚¬â€œInfinigen packet (240 pairs, two opposite orientations each); absence of markers in a furniture packet is not evidence of a missing entrance. General accessibility starts conceptually inside the room and concerns approach/use of furniture or interior circulation. Doorway accessibility is exclusively about native entrance-linked routes. Extra doors affect it only through demonstrated functional consequences; no count, ratio of unobstructed doors, or automatic advantage is used. Room function remains about activities supported by furniture rather than a duplicate doorway score.

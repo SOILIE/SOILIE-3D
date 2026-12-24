@@ -30,14 +30,23 @@ def matching_conditions(policy):
 def prepare(evidence, output, matching_policy=LEGACY_MATCHING_POLICY):
     conditions = matching_conditions(matching_policy)
     cohort=json.loads((evidence/'cohort.json').read_bytes())
-    if not cohort['complete'] or cohort['soilieScenes']!=10000:
+    corrected = matching_policy == PUBLICATION_MATCHING_POLICY
+    if not cohort['complete'] or (not corrected and cohort['soilieScenes']!=10000):
         raise ValueError('Require the complete 10,000-scene cohort, not a rolling subset')
     raw=(evidence/'measured-scenes.json').read_bytes()
     if hashlib.sha256(raw).hexdigest()!=cohort['measurementsSha256']:
         raise ValueError('Measured scene checksum mismatch')
     rows=json.loads(raw)['rows']
     actual=Counter(row['scene']['roomType'] for row in rows if row['scene']['model']=='soilie')
-    if actual!={'bedroom':5000,'living_room':5000} or len({row['scene']['id'] for row in rows})!=len(rows):
+    if corrected:
+        from serverless.cloud_benchmark.corrected_outcomes import verify_measured_rows
+        ledger = cohort.get('outcomeLedger')
+        if not isinstance(ledger, dict):
+            raise ValueError('Corrected review requires the reconciled 10,000-attempt ledger')
+        outcome_coverage = verify_measured_rows(ledger, rows)
+        if cohort['soilieScenes'] != outcome_coverage['sceneCount']:
+            raise ValueError('Measured scene count differs from verified successes')
+    elif actual!={'bedroom':5000,'living_room':5000} or len({row['scene']['id'] for row in rows})!=len(rows):
         raise ValueError('Final review pool must have 5,000 distinct rooms of each type')
     images=output/'site/benchmarks/stimuli'
     protocols=[]
@@ -63,6 +72,11 @@ def prepare(evidence, output, matching_policy=LEGACY_MATCHING_POLICY):
             'roomProtocols':[part['studyVersion'] for part in parts]}
         if matching_policy != LEGACY_MATCHING_POLICY:
             document['sampling']['matchingPolicy'] = matching_policy
+            document['sampling']['soiliePool'] = 'All successful primary placements from the reconciled 10,000-attempt allocation; no completion-order or quality selection.'
+            document['sampling']['attemptCount'] = outcome_coverage['attemptCount']
+            document['sampling']['successfulLayouts'] = outcome_coverage['sceneCount']
+            document['sampling']['terminalFailures'] = outcome_coverage['failureCounts']
+            document['sampling']['outcomeLedgerSha256'] = outcome_coverage['attemptsSha256']
         document['studyVersion']='balanced-platform-'+digest(document)[:20]
         protocol=folder/'protocol.json'
         if protocol.exists() and json.loads(protocol.read_bytes())!=document:

@@ -96,6 +96,38 @@ def accepted_rows(intents,receipts,geometry=()):
         rows[i["requestId"]]=(i,r)
     return rows
 
+def iter_primary_outcomes(storage):
+    """Read the finished original cloud allocation without dispatch or writes."""
+    from serverless.cloud_benchmark.corrected_outcomes import validated_artifact_outcome
+    p=c.load_plan(storage,PLAN)
+    intents,receipts=read_ledger(storage)
+    geometry=retained_geometry_rows(storage,p,intents,receipts)
+    successes=accepted_rows(intents,receipts,geometry)
+    timeouts=timed_out_rows(intents,receipts)
+    expected={t["id"]:t for t in p["requests"]}
+    if (set(successes)&set(timeouts) or set(successes)&set(geometry)
+            or set(timeouts)&set(geometry)
+            or set(successes)|set(timeouts)|set(geometry)!=set(expected)):
+        raise ValueError("Frozen cloud allocation is not reconciled")
+    settled={**successes,**timeouts,**geometry}
+    for task in p["requests"]:
+        intent,receipt=settled[task["id"]]
+        if (receipt["resultKey"]!=intent["resultKey"]
+                or receipt["attemptId"]!=intent["attemptId"]):
+            raise ValueError("Cloud receipt differs from original intent")
+        raw=c.get_bytes(storage,intent["resultKey"])
+        if hashlib.sha256(raw).hexdigest()!=receipt["sha256"]:
+            raise ValueError("Original cloud artifact digest differs")
+        row=json.loads(raw)
+        if row.get("awsRequestId")!=receipt.get("awsRequestId") or row.get("functionVersion") not in ("7","8"):
+            raise ValueError("Original cloud invocation identity differs")
+        if task["id"]==FAILED and row.get("functionVersion")!="8":
+            raise ValueError("Observer recovery version differs")
+        normalized={**receipt,"requestId":intent["requestId"],"request":intent["request"]}
+        outcome=validated_artifact_outcome(task,p,normalized,row,model_failure=c.terminal_model_failure(row))
+        yield outcome, row["stages"]["final"] if outcome["outcome"]=="complete" else None
+
+
 def effective_plan(storage,session):
     p=c.load_plan(storage,PLAN);cfg=p["configuration"]
     if cfg["function"]!=REPO+":7" or cfg["image"]!=REGISTRY+OLD_IMAGE:raise ValueError("Frozen original model configuration differs")
