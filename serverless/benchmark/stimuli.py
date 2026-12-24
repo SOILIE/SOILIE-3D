@@ -79,8 +79,15 @@ def comparable_inventory(first, second):
 
 
 def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=False, numbered=False, clear_fronts=False,
-            *, annotation_version=None):
+            *, annotation_version=None, entrance_centers=None):
     items = furniture(scene)
+    # Opt-in supplement only: original primary review SVGs stay byte-identical.
+    if entrance_centers is not None:
+        if scene.get("model") not in ("soilie", "soilie3d", "infinigen_controlled"):
+            raise ValueError("Door-aware review accepts only native-door models")
+        entrance_centers=np.asarray(entrance_centers,dtype=float)
+        if entrance_centers.ndim!=2 or entrance_centers.shape[1]!=2 or not len(entrance_centers) or not np.isfinite(entrance_centers).all():
+            raise ValueError("Door-aware review requires actual finite entrance positions")
     # Explicit lists may intentionally contain only windows or other
     # architecture. Retain those real objects in the illustration without
     # changing what the benchmark counts as furniture. Ordinary furniture
@@ -302,6 +309,15 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                 meaning = ' data-direction-kind="placement-heading"' if kind == 'placement-heading' else ''
                 lines.append(f'<line class="front" data-front-object="{key}"{meaning} {coords}/>')
             lines.append('</g>')
+        if entrance_centers is not None and view=="plan":
+            # The same neutral open diamond marks exact native floor-plane
+            # positions on both panels. It does not imply a standardized width.
+            lines.append('<g data-native-entrance-layer="plan">')
+            for i, center in enumerate(entrance_centers,1):
+                x,y=point([*center,floor]); r=7; coords=f"{x:.2f},{y-r:.2f} {x+r:.2f},{y:.2f} {x:.2f},{y+r:.2f} {x-r:.2f},{y:.2f}"
+                lines.append(f'<polygon data-native-entrance="{i}" points="{coords}" fill="none" stroke="white" stroke-width="5"/>')
+                lines.append(f'<polygon points="{coords}" fill="none" stroke="#8b3fbf" stroke-width="2.8"/>')
+            lines.append('</g>')
     lines.extend(['<line x1="24" x2="696" y1="320" y2="320" stroke="#c2cbd3"/>',
                   '<line x1="24" x2="696" y1="640" y2="640" stroke="#c2cbd3"/>'])
     # Instructions belong to the assigned prompt, never inside a shared image.
@@ -330,6 +346,8 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         else:
             legend = 'Cyan arrows mark functional fronts; unmarked objects have no asserted front.'
         lines.append(f'<text x="24" y="1076">{legend}</text>')
+    if entrance_centers is not None:
+        lines.append('<text x="24" y="960">Purple diamonds: actual doorway locations in plan; marker size is not door width.</text>')
     lines.append('</svg>')
     return "\n".join(lines)
 
