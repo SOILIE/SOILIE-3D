@@ -11,7 +11,7 @@ from datetime import datetime, UTC
 import argparse, hashlib, json, re, signal, time, uuid
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ReadTimeoutError
+from botocore.exceptions import ReadTimeoutError, ClientError
 from serverless.cloud_benchmark import r2_direct_campaign as c
 from serverless.benchmark.review_render_candidates import eligible, decisions_equivalent
 
@@ -116,7 +116,13 @@ def reconcile_completed(storage,logs,p,task,intent,key):
                 elif row.get("renderCheckpoint"):raise ValueError("Unexpected archive")
             elif row.get("renderCheckpoint"):raise ValueError("Unplanned archive")
             identity={"attemptId":intent["attemptId"],"awsRequestId":aws,"executedVersion":"8","invokeApiRequestId":None,"logTail":"".join(msgs),"reconciledFrom":"Original CloudWatch after client read timeout"}
-            c.immutable_json(storage,key+"/identity.json",identity);c.immutable_json(storage,key+"/receipt.json",receipt);return receipt
+            try: existing=json.loads(c.get_bytes(storage,key+"/identity.json"))
+            except ClientError as exc:
+                if exc.response.get("ResponseMetadata",{}).get("HTTPStatusCode")!=404:raise
+                c.immutable_json(storage,key+"/identity.json",identity)
+            else:
+                if any(existing.get(k)!=identity[k] for k in ("attemptId","awsRequestId","executedVersion")):raise ValueError("Existing invocation identity differs")
+            c.immutable_json(storage,key+"/receipt.json",receipt);return receipt
         except Exception:
             if attempt==5:raise
             time.sleep(10)
