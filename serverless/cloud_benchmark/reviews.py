@@ -39,17 +39,17 @@ def prepare(evidence, output, matching_policy=LEGACY_MATCHING_POLICY):
     rows=json.loads(raw)['rows']
     actual=Counter(row['scene']['roomType'] for row in rows if row['scene']['model']=='soilie')
     if corrected:
-        from serverless.cloud_benchmark.corrected_outcomes import verify_measured_rows
-        ledger = cohort.get('outcomeLedger')
-        if not isinstance(ledger, dict):
+        if not isinstance(cohort.get('outcomeLedger'), dict):
             raise ValueError('Corrected review requires the reconciled 10,000-attempt ledger')
-        outcome_coverage = verify_measured_rows(ledger, rows)
-        if cohort['soilieScenes'] != outcome_coverage['sceneCount']:
-            raise ValueError('Measured scene count differs from verified successes')
+        from serverless.cloud_benchmark.corrected_render_selection import prepare as select_corrected, require_full
+        render_selection, chosen = select_corrected(cohort, raw)
+        require_full(render_selection)
+        outcome_coverage = cohort['outcomeLedger']
     elif actual!={'bedroom':5000,'living_room':5000} or len({row['scene']['id'] for row in rows})!=len(rows):
         raise ValueError('Final review pool must have 5,000 distinct rooms of each type')
     images=output/'site/benchmarks/stimuli'
     protocols=[]
+    frozen_protocols=[]
     for name,baseline,similarity,density in conditions:
         folder=output/name; folder.mkdir(parents=True,exist_ok=True)
         parts=[]
@@ -58,7 +58,8 @@ def prepare(evidence, output, matching_policy=LEGACY_MATCHING_POLICY):
             parts.append(freeze(subset,images,folder/(room+'.json'),limit=120,
                 minimum_semantic_similarity=similarity,maximum_density_difference=density,
                 decision_scope='focus_only',reviewer_plan=PLAN,reviewer_model='GPT-5.6 Sol',
-                reasoning_effort='Extra High',baselines=(baseline,)))
+                reasoning_effort='Extra High',baselines=(baseline,),
+                **({'preselected':chosen[(baseline,room)]} if corrected else {})))
         document={**parts[0], 'cases':[case for part in parts for case in part['cases']],
                   'stimulusEvidence':[item for part in parts for item in part['stimulusEvidence']]}
         document['sampling']={**parts[0]['sampling'],
@@ -101,8 +102,13 @@ def prepare(evidence, output, matching_policy=LEGACY_MATCHING_POLICY):
             public={key:value for key,value in session.items() if key not in ('sessionToken','sessionId')}
             public['prompt']=prompt_text(document,profile)
             write_json(packet/(name+'.json'),public)
+        frozen_protocols.append(document)
         protocols.append({'set':name,'baseline':baseline,'pairs':document['sampling']['roomTypePairs'],
                           'studyVersion':document['studyVersion']})
+    if corrected:
+        from serverless.cloud_benchmark.corrected_render_selection import verify_protocol_pairs
+        verify_protocol_pairs(frozen_protocols,render_selection)
+        write_json(output/'corrected-render-selection.json',render_selection)
     write_json(output/'manifest.json',{'protocols':protocols,'reviewerPlan':PLAN,
         'cohortSha256':hashlib.sha256((evidence/'cohort.json').read_bytes()).hexdigest()})
     print(json.dumps(protocols),flush=True)

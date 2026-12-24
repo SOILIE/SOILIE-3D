@@ -471,7 +471,7 @@ def freeze(rows, output, protocol_path, seed=SEED, limit=12, previous_protocols=
            minimum_semantic_similarity=MIN_SEMANTIC_SIMILARITY, evidence_mode="visual_only",
            decision_scope="overall", reviewer_plan=None, reviewer_model=None, reasoning_effort=None,
            baselines=("layoutgpt", "infinigen"),
-           maximum_density_difference=MAX_DENSITY_DIFFERENCE):
+           maximum_density_difference=MAX_DENSITY_DIFFERENCE, preselected=None):
     if evidence_mode not in {"visual_only", "metrics_only", "combined"}:
         raise ValueError("Unknown evidence mode")
     if decision_scope not in {"overall", "focus_only"}:
@@ -480,9 +480,25 @@ def freeze(rows, output, protocol_path, seed=SEED, limit=12, previous_protocols=
         raise ValueError("Focused dimension reviews must remain visual-only")
     cases, evidence = [], []
     output.mkdir(parents=True,exist_ok=True)
-    for baseline,key,a,b in select_pairs(rows,seed,limit,previous_protocols,
-                                         minimum_semantic_similarity,baselines,
-                                         maximum_density_difference):
+    selected = (select_pairs(rows,seed,limit,previous_protocols,minimum_semantic_similarity,
+                             baselines,maximum_density_difference) if preselected is None else preselected)
+    if preselected is not None:
+        if previous_protocols or len(selected) > limit * len(baselines):
+            raise ValueError("Preselected pairs exceed the fresh matching scope")
+        by_id = {row["scene"]["id"]:row for row in rows}
+        seen = set()
+        for baseline,key,a,b in selected:
+            if (baseline not in baselines or a["model"]!="soilie" or b["model"]!=baseline
+                    or by_id[a["id"]]["scene"]!=a or by_id[b["id"]]["scene"]!=b
+                    or not comparable_inventory(a,b) or semantic_similarity(a,b)<minimum_semantic_similarity
+                    or abs(by_id[a["id"]]["metrics"]["furnitureDensity"]-by_id[b["id"]]["metrics"]["furnitureDensity"])>maximum_density_difference
+                    or (baseline,a["id"]) in seen or (baseline,b["id"]) in seen):
+                raise ValueError("Preselected pair differs from verified matching scope")
+            if key!=(a["roomType"],len(furniture(a)),semantic_similarity(a,b),
+                     abs(by_id[a["id"]]["metrics"]["furnitureDensity"]-by_id[b["id"]]["metrics"]["furnitureDensity"])):
+                raise ValueError("Preselected pair matching variables differ")
+            seen.update(((baseline,a["id"]),(baseline,b["id"])))
+    for baseline,key,a,b in selected:
         pair_id = digest([a,b])[:20]
         paths = [stimulus_images(scene, output) for scene in (a,b)]
         row_by_id = {row["scene"]["id"]: row for row in rows}

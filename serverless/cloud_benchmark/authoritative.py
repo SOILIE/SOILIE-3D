@@ -1187,7 +1187,7 @@ def main():
     freeze_parser.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=list(PLATFORMS),
                                help='Freeze local-only or the ordered local lambda condition')
     freeze_parser.add_argument('--mixed-local-half', action='store_true',
-                               help='Freeze only the local half of the exact mixed 3Ã¢â‚¬â€œ8 allocation, not separately seeded local-only requests')
+                               help='Freeze only the local half of the exact mixed 3–8 allocation, not separately seeded local-only requests')
     freeze_parser.add_argument('--cloud-plan', type=Path, help='Original completed direct-R2 authoritative plan')
     freeze_parser.add_argument('--render-plan', type=Path, help='Original shared frozen shortlist')
     freeze_parser.add_argument('--archive-date',

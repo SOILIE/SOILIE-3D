@@ -144,7 +144,7 @@ def reconcile(tasks, outcomes):
 
 
 def reconcile_publication(outcomes):
-    """Use exactly the mixed 3Ã¢â‚¬â€œ8-object allocation, never a local-only reseed."""
+    """Use exactly the mixed 3–8-object allocation, never a local-only reseed."""
     return reconcile(allocation(8, 'authoritative', PLATFORMS), outcomes)
 
 
