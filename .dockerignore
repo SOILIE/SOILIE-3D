@@ -9,8 +9,13 @@
 assets/*
 !assets/*.obj
 !assets/asset_rotations.csv
+!assets/entrance/
+!assets/entrance/*.glb
+!assets/entrance/sources.json
 data/*
 !data/object_colors.csv
+!data/object_colors.npz
+!data/object_colors.receipt.json
 !data/object_sizes_manual.csv
 !data/triplets.csv
 !data/working-combos-refined.csv

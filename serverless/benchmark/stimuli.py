@@ -16,7 +16,8 @@ from scipy.spatial import ConvexHull, QhullError
 from serverless.benchmark.geometry import Box, furniture, room_regions
 from serverless.benchmark.review_annotations import (annotation_direction, includes_placement_headings,
                                                      uses_opposing_obliques, FRONT_LEGEND,
-                                                     presentation_label, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION)
+                                                     presentation_label, ORDERED_REVIEW_VIEWS, PRESENTATION_VERSION, DARK_PRESENTATION_VERSION)
+from modules.neutral_background import BACKGROUND_HEX
 
 SEED = 20260913
 PALETTE = ("#a3cff5", "#edbe96", "#bdb1eb", "#9fcbb0", "#edd590", "#b9c6d7")
@@ -125,10 +126,14 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
     directions = {item['id']: annotation_direction(scene, item, annotation_version=annotation_version)
                   for item, _ in boxes} if render_fronts else {}
     version_attribute = f' data-annotation-version="{annotation_version}"' if current_presentation else ''
+    dark = annotation_version == DARK_PRESENTATION_VERSION
+    backdrop = BACKGROUND_HEX if dark else "#f2f4f6"
+    label_ink = ' style="fill:#25384a"' if dark else ""
+    background_text = "#e5e5e5" if dark else "#25384a"
     lines = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1080" role="img" aria-label="{description}"{version_attribute}>',
-             '<rect width="720" height="1080" fill="#f2f4f6"/>',
+             f'<rect width="720" height="1080" fill="{backdrop}"/>',
              '<defs><marker id="front-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#087f8c"/></marker></defs>',
-             '<style>text{font-family:Arial,sans-serif;fill:#25384a;font-size:12px} .title{font-size:17px;font-weight:bold} polygon,line{stroke-linejoin:round}.front{stroke:#087f8c;stroke-width:2.4;marker-end:url(#front-arrow)}</style>']
+             '<style>text{font-family:Arial,sans-serif;fill:' + background_text + ';font-size:12px} .title{font-size:17px;font-weight:bold} polygon,line{stroke-linejoin:round}.front{stroke:#087f8c;stroke-width:2.4;marker-end:url(#front-arrow)}</style>']
     legacy_views = (
         ("plan", "Plan view", 34, lambda p: (p[0], -p[1])),
         ("oblique", "Oblique view", 354, lambda p: ((p[0]-p[1])*.70710678, (p[0]+p[1])*.35355339-p[2]*.8660254)),
@@ -225,7 +230,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         for region, exterior in zip(regions, room3):
             lines.append(polygon(exterior,"#ffffff",1,"#314d62",2.2))
             for ring in region.get("holes", []):
-                lines.append(polygon([[x,y,floor] for x,y in ring],"#f2f4f6",1,"#314d62",2.2))
+                lines.append(polygon([[x,y,floor] for x,y in ring],backdrop,1,"#314d62",2.2))
         depth_sign = -1 if view == 'oblique2' else 1
         for index,(item,box) in enumerate(sorted(boxes,key=lambda pair: depth_sign*float(pair[1].points.mean(axis=0)[0]+pair[1].points.mean(axis=0)[1]))):
             label = labels[item['id']]
@@ -278,7 +283,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                     f'<line x1="{x:.2f}" y1="{y:.2f}" x2="{label_x:.2f}" y2="{label_y:.2f}" stroke="#25384a" stroke-width="1.6"/>',
                     f'<circle cx="{x:.2f}" cy="{y:.2f}" r="2.4" fill="#25384a"/>',
                     f'<circle cx="{label_x:.2f}" cy="{label_y:.2f}" r="11" fill="white" stroke="#25384a" stroke-width="1.4"/>',
-                    f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="middle" dominant-baseline="central" style="font-size:14px;font-weight:bold">{label}</text></g>'])
+                    f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="middle" dominant-baseline="central" style="font-size:14px;font-weight:bold{(";fill:#25384a" if dark else "")}">{label}</text></g>'])
                 continue
             label_x, label_y = label_position(x, y, label)
             # The heading-enabled text mode needs the same final label layer as
@@ -287,7 +292,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
             text_layer = overlays if current_presentation else lines
             if abs(label_x - x) + abs(label_y - y) > 3:
                 text_layer.append(f'<line x1="{x:.2f}" y1="{y:.2f}" x2="{label_x:.2f}" y2="{label_y:.2f}" stroke="#6b7d8c" stroke-width=".8"/>')
-            text_layer.append(f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-opacity=".9">{escape(label)}</text>')
+            text_layer.append(f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="3" stroke-opacity=".9"{label_ink}>{escape(label)}</text>')
         lines.extend(overlays)
         if clear_fronts:
             lines.append(f'<g data-front-layer="{view}">')
@@ -318,7 +323,7 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
     elif show_volumes:
         lines.append('<text x="24" y="1004">No object volumes: this scene contains only a room boundary.</text>')
     if render_fronts or (current_presentation and show_fronts):
-        if annotation_version == PRESENTATION_VERSION:
+        if annotation_version in (PRESENTATION_VERSION, DARK_PRESENTATION_VERSION):
             legend = FRONT_LEGEND
         elif current_presentation:
             legend = 'Arrows show object directions.'

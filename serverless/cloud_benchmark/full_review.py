@@ -15,7 +15,8 @@ from serverless.benchmark.functional_evidence import (metric_size_evidence, refe
     spatial_facts, task_evidence)
 from serverless.benchmark.geometry import room_geometry
 from serverless.benchmark.review_annotations import (LEGACY_PRESENTATION_VERSION, ORDERED_REVIEW_VIEWS,
-    PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION)
+    PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION, DARK_PRESENTATION_VERSION)
+from modules.neutral_background import BACKGROUND_HEX
 from serverless.benchmark.stimuli import diagram
 from serverless.cloud_benchmark.staged_pilot import (MODEL, EFFORT, SCHEMA, STRATA, SYSTEM,
     read, write_new, digest, load_frozen, delivery_prompt, validate_answer, validate_receipt)
@@ -124,7 +125,7 @@ def metric_scale_evidence(scenes, metric_scales):
 
 
 def prepare(source, output, catalog=None, expected_counts=None, review_config=None, rubric_version=None,
-            metric_scales=None):
+            metric_scales=None, dark_background=False):
     # Catalog-specific historical instructions remain explicitly reproducible.
     # New standard-catalog packages use uniform modeled fronts.
     if rubric_version is None:
@@ -144,8 +145,10 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
                     modeled_front_rubric.VERSION: modeled_front_rubric,
                     five_dimension_rubric.VERSION: five_dimension_rubric,
                     current_rubric.VERSION: current_rubric}.get(rubric_version, rubric)
+    if dark_background and not modeled_fronts:
+        raise ValueError("Charcoal presentation requires the modeled-front rubric")
     if modeled_fronts:
-        annotations = PRESENTATION_VERSION
+        annotations = DARK_PRESENTATION_VERSION if dark_background else PRESENTATION_VERSION
     elif opposite_obliques:
         annotations = PREVIOUS_PRESENTATION_VERSION
     else:
@@ -250,6 +253,8 @@ def prepare(source, output, catalog=None, expected_counts=None, review_config=No
             'interpretation': 'Directional support, not calibrated confidence or accuracy. Preserve exact agreement and disagreements; neither ties nor reversals are discarded.'}}
     if opposite_obliques:
         manifest['annotationVersion'] = annotations
+        if dark_background:
+            manifest['background'] = {'sRGB': BACKGROUND_HEX, 'appliedTo': 'all model panels', 'geometryChanged': False}
         manifest['views'] = [{'id': key, 'label': label} for key, label in ORDERED_REVIEW_VIEWS]
         manifest['obliqueCamera'] = {'elevationDegrees': 30, 'azimuthSeparationDegrees': 180,
                                     'scale': 'shared within room'}
@@ -352,6 +357,7 @@ if __name__ == '__main__':
     parser.add_argument('--source', type=Path)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--prepare', action='store_true')
+    parser.add_argument('--dark-background', action='store_true', help='Use fixed charcoal in every panel of a new study')
     parser.add_argument('--catalog', type=Path, help='Explicit audited expanded catalog for a new inventory review')
     parser.add_argument('--metric-scales', type=Path,
                         help='For v8, JSON object keyed by pixel scene ID; each value has exactly sceneSha256, metresPerPixel, sourceRoomId, and metadataSha256')
@@ -362,9 +368,10 @@ if __name__ == '__main__':
     parser.add_argument("--effort", help="Explicit reasoning effort for a new campaign only")
     args = parser.parse_args()
     config = select_review_config(args.provider, args.model, args.effort)
-    if config is not None and not args.prepare:
+    if (config is not None or args.dark_background) and not args.prepare:
         parser.error("Model selection is allowed only while preparing a new campaign")
     print(json.dumps(prepare(args.source, args.root, catalog=read(args.catalog) if args.catalog else None,
                              review_config=config, rubric_version=args.rubric_version,
-                             metric_scales=read(args.metric_scales) if args.metric_scales else None)
+                             metric_scales=read(args.metric_scales) if args.metric_scales else None,
+                             dark_background=args.dark_background)
                      if args.prepare else results(args.root)))

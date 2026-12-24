@@ -1,0 +1,41 @@
+[
+  {
+    "file": "wooden-interior-door.glb",
+    "sourcePage": "https://tevy.dev/models/wooden-interior-door",
+    "sourceDownload": "https://tevy.dev/models/wooden-interior-door/v1/lod0.glb",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceSha256": "9d2a5c6b7a04a92bfff05426b7b796f5321228af0f183b7e01dbe48a5f49ba04",
+    "mode": "full-frame",
+    "renderSha256": "d1ac178ca13c41d41f362e7fd72584bd606c8526d7c3efd209753f31b2bc2a4e",
+    "renderBytes": 532268,
+    "conversion": "glTF Transform meshopt decode, dequantize, remove KTX2 texture maps (geometry retained, no simplification); native material factors retained",
+    "primitiveIndexCount": 43356
+  },
+  {
+    "file": "interior-door-wall-2-m.glb",
+    "sourcePage": "https://tevy.dev/models/interior-door-wall-2-m",
+    "sourceDownload": "https://tevy.dev/models/interior-door-wall-2-m/v1/lod0.glb",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceSha256": "0256d16a5e5d2ddb66f0f6a68d04e1ce1574a23579223de1fc0b0915da9773d1",
+    "mode": "door-leaf-only",
+    "renderSha256": "91c6a9e5bb27f9643264f8eb5f588ae59a31d40dbb7130e3ee43403f9ca77ecb",
+    "renderBytes": 60608,
+    "conversion": "glTF Transform meshopt decode, dequantize, remove KTX2 texture maps (geometry retained, no simplification); native material factors retained",
+    "primitiveIndexCount": 2796
+  },
+  {
+    "file": "hotel-corridor-door-wall.glb",
+    "sourcePage": "https://tevy.dev/models/hotel-corridor-door-wall",
+    "sourceDownload": "https://tevy.dev/models/hotel-corridor-door-wall/v1/lod0.glb",
+    "license": "CC0-1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceSha256": "e5eefe64f0828cfc2e0a29d7149cc266a7a7b12b771f40da9baaa26eff5e6c27",
+    "mode": "door-leaf-only",
+    "renderSha256": "8a42a1eaddbe14e0b65c54fd2df4539ab1c8105c545cb644e56212815b9dbb8e",
+    "renderBytes": 112812,
+    "conversion": "glTF Transform meshopt decode, dequantize, remove KTX2 texture maps (geometry retained, no simplification); native material factors retained",
+    "primitiveIndexCount": 4812
+  }
+]

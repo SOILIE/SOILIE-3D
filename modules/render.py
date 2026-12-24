@@ -559,7 +559,14 @@ def create_room_boundaries():
                 min_y, max_y = min(min_y, vertex_global.y), max(max_y, vertex_global.y)
                 min_z, max_z = min(min_z, vertex_global.z), max(max_z, vertex_global.z)
     floor_level = min_z
-    wall_height = 2
+    # A minimum architectural span lets even a tiny object arrangement
+    # receive a normal residential entrance without moving its furniture.
+    for axis in ("x","y"):
+        if axis=="x" and max_x-min_x<1.55:
+            c=(min_x+max_x)/2;min_x,max_x=c-.775,c+.775
+        if axis=="y" and max_y-min_y<1.55:
+            c=(min_y+max_y)/2;min_y,max_y=c-.775,c+.775
+    wall_height = 2.35
     return create_walls_and_floor(min_x, max_x, min_y, max_y, floor_level, wall_height)
 
 
@@ -568,6 +575,9 @@ def delete_closest_walls_to_camera(walls, count=2):
     if cam:
         sorted_walls = sorted(walls, key=lambda wall: (cam.location - wall.location).length)
         for wall in sorted_walls[:count]:
+            for obj in bpy.context.scene.objects:
+                if obj.get("soilieEntranceWall") == wall.name:
+                    obj.hide_render = True
             bpy.data.objects.remove(wall, do_unlink=True)
 
 
@@ -710,88 +720,51 @@ def objects_back_against_nearest_wall(current_rotations):
     return current_rotations
 
 
+def _current_instance_headings(inputs):
+    return {name: degrees(row['blender_obj'].rotation_euler.z) % 360
+            for name, row in inputs.items()}
+
+
+def _pair_plan(inputs):
+    from modules.facing import pair_headings
+    centers = {name: tuple(get_centroid(row['blender_obj']))[:2] for name, row in inputs.items()}
+    return pair_headings(centers, _current_instance_headings(inputs)), centers
+
+
 def rotate_object_pairs(inputs, current_rotations):
-    curr_object_names = [name[:-5] for name in current_rotations.keys()]
-    curr_asset_names = list(current_rotations.keys())
-
-    object_pairs = {
-        'front-any': [['chair', 'table'], ['chair', 'coffee_table'], ['chair', 'dining_table'],
-            ['sofa', 'coffee_table'], ['sofa', 'table'],['sofa_chair', 'coffee_table'],
-            ['sofa_chair', 'table']],
-        'front-front': [['chair', 'desk'], ['office_chair', 'desk'], ['sofa', 'tv'],
-            ['sofa', 'tv_stand'], ['sofa_chair', 'tv'], ['sofa_chair', 'tv_stand']],
-        'same-direction': [('night_stand', 'bed')],
-    }
-
-    for rule, pairs in object_pairs.items():
-        for obj_name1, obj_name2 in pairs:
-            if rule == 'same-direction':
-                followers = [row['blender_obj'] for key, row in inputs.items()
-                             if key.partition('.')[0] == obj_name1]
-                targets = {key: row['blender_obj'] for key, row in inputs.items()
-                           if key.partition('.')[0] == obj_name2}
-                if not followers or not targets:
-                    continue
-
-                # Each follower copies its nearest target's heading before collision
-                # handling. Equal XY center distances are resolved by model input ID.
-                centers = {key: get_centroid(obj) for key, obj in targets.items()}
-                for follower in followers:
-                    center = get_centroid(follower)
-                    target_key = min(centers, key=lambda key: (
-                        hypot(centers[key].x - center.x, centers[key].y - center.y), key))
-                    heading = current_rotations[targets[target_key].name]
-                    delta = heading - current_rotations[follower.name]
-                    if delta:
-                        follower.rotation_euler.z += radians(delta)
-                        current_rotations[follower.name] = heading
-                bpy.context.view_layer.update()
-                continue
-
-            if obj_name1 not in curr_object_names or obj_name2 not in curr_object_names:
-                continue # both objects need to exist in scene
-            obj1 = bpy.data.objects[curr_asset_names[curr_object_names.index(obj_name1)]]
-            obj2 = bpy.data.objects[curr_asset_names[curr_object_names.index(obj_name2)]]
-            make_centroid_the_object_location(obj1)
-            make_centroid_the_object_location(obj2)
-            obj1_loc_x, obj1_loc_y = obj1.location.x,obj1.location.y
-            obj2_loc_x, obj2_loc_y = obj2.location.x,obj2.location.y
-            obj1_rot = current_rotations[obj1.name]
-            obj2_rot = current_rotations[obj2.name]
-
-            x_dist = abs(obj1_loc_x-obj2_loc_x)
-            y_dist = abs(obj1_loc_y-obj2_loc_y)
-
-            ## As long as all rules are 'front' for obj1, do this for all cases
-            # Rotate obj1 to face obj2
-            if x_dist<y_dist:
-                obj1_desired_rot = 90 if obj1_loc_y<obj2_loc_y else 270
-            else:
-                obj1_desired_rot = 0 if obj1_loc_x<obj2_loc_x else 180
-            obj1_required_rot = obj1_desired_rot - obj1_rot
-
-            if rule == 'front-front':
-                # Rotate obj2 to face obj1
-                if x_dist<y_dist:
-                    obj2_desired_rot = 90 if obj2_loc_y<obj1_loc_y else 270
-                else:
-                    obj2_desired_rot = 0 if obj2_loc_x<obj1_loc_x else 180
-                obj2_required_rot = obj2_desired_rot - obj2_rot
-
-            elif rule == 'front-any':
-                obj2_desired_rot = current_rotations[obj2.name]
-                obj2_required_rot = 0
-
-            obj1.rotation_euler[2] += radians(obj1_required_rot)
-            bpy.context.view_layer.update()
-            current_rotations[obj1.name] = obj1_desired_rot
-            obj2.rotation_euler[2] += radians(obj2_required_rot)
-            bpy.context.view_layer.update()
-            current_rotations[obj2.name] = obj2_desired_rot
-
+    from modules.facing import heading_error
+    (desired, _assignments), _ = _pair_plan(inputs)
+    for identifier, row in inputs.items():
+        obj = row['blender_obj']
+        previous = degrees(obj.rotation_euler.z) % 360
+        target = desired[identifier]
+        if heading_error(previous, target) > 1e-5:
+            delta = (target - previous + 180) % 360 - 180
+            obj.rotation_euler.z += radians(delta)
+        current_rotations[obj.name] = int(round(target)) % 360
+    bpy.context.view_layer.update()
     bpy.ops.object.select_all(action='DESELECT')
-
     return current_rotations
+
+
+def _enforce_pair_facing(inputs):
+    from modules.facing import heading_error
+    before = _current_instance_headings(inputs)
+    rotate_object_pairs(inputs, {})
+    after = _current_instance_headings(inputs)
+    return any(heading_error(before[name], after[name]) > 1e-4 for name in inputs)
+
+
+def validate_final_facing(inputs):
+    from modules.facing import cardinal, heading_error, label
+    (desired, assignments), centers = _pair_plan(inputs)
+    actual = _current_instance_headings(inputs)
+    for identifier, target in assignments.items():
+        if label(identifier) != 'night_stand' and cardinal(centers[identifier], centers[target]) is None:
+            raise RuntimeError('Undefined final instance-facing bearing: ' + identifier + ' -> ' + target)
+        if heading_error(actual[identifier], desired[identifier]) > 1e-3:
+            raise RuntimeError('Final instance-facing constraint not satisfied: ' + identifier + ' -> ' + target)
+    return assignments
 
 
 ### FOR OBJECT OVERLAP ADJUSTMENT
@@ -928,68 +901,45 @@ def move_obj_to_fit_on_top(obj_to_move, base_obj):
     bpy.context.view_layer.update()
 
 
-def move_objects_apart(objA, objB, directions_to_skip=None):
-    '''Move objA away from objB in the smallest direction that is still surrounded by walls'''
-    if directions_to_skip is None:
-        directions_to_skip = {}
-    # Find walls so we know our boundaries
-    walls = [obj for obj in bpy.context.scene.objects if "Wall" in obj.name]
+def move_objects_apart(objA, objB, directions_to_skip=None, *, cache=None,
+                       other_objects=(), allow_expand=False):
+    """Move the chosen object in the least clear sampled cardinal direction.
 
-    # Get bounding boxes of both objects
-    bboxA = get_bbox_corners(objA)
-    bboxB = get_bbox_corners(objB)
-
-    # Calculate the extremities of both objects
-    minA_x, maxA_x = min(corner.x for corner in bboxA), max(corner.x for corner in bboxA)
-    minA_y, maxA_y = min(corner.y for corner in bboxA), max(corner.y for corner in bboxA)
-    minB_x, maxB_x = min(corner.x for corner in bboxB), max(corner.x for corner in bboxB)
-    minB_y, maxB_y = min(corner.y for corner in bboxB), max(corner.y for corner in bboxB)
-
-    # Calculate the shifts required to separate the two bounding boxes horizontally
-    shifts = {}
-    shifts['front'] = maxB_x - minA_x + 0.01
-    shifts['back'] = maxA_x - minB_x + 0.01
-    shifts['left'] = maxB_y - minA_y + 0.01
-    shifts['right'] = maxA_y - minB_y + 0.01
-
-    # Sort shifts from smallest to largest
-    shifts = dict(sorted(shifts.items(),key=lambda item: item[1]))
-
-    # Try the original direction order once. If provisional walls block every
-    # direction, the whole-scene recovery below can move the object and expand
-    # only the room side that actually needs space.
-    for direction,shift in shifts.items():
-        skip = objA.name in directions_to_skip and direction==directions_to_skip[objA.name]
-        if direction=='front' and not skip and is_indoors(objA, shift_vector=Vector((shift,0,0))):
-            objA.location.x += shift
-            directions_to_skip[objA.name] = 'back'
-            print('---| Move ' + objA.name, direction)
-            bpy.context.view_layer.update()
-            return True
-        elif direction=='back' and not skip and is_indoors(objA, shift_vector=Vector((-shift,0,0))):
-            objA.location.x -= shift
-            directions_to_skip[objA.name] = 'front'
-            print('---| Move ' + objA.name, direction)
-            bpy.context.view_layer.update()
-            return True
-        elif direction=='left' and not skip and is_indoors(objA, shift_vector=Vector((0,shift,0))):
-            objA.location.y += shift
-            directions_to_skip[objA.name] = 'right'
-            print('---| Move ' + objA.name, direction)
-            bpy.context.view_layer.update()
-            return True
-        elif direction=='right' and not skip and is_indoors(objA, shift_vector=Vector((0,-shift,0))):
-            objA.location.y -= shift
-            directions_to_skip[objA.name] = 'left'
-            print('---| Move ' + objA.name, direction)
-            bpy.context.view_layer.update()
-            return True
-
+    AABBs only bound the search; every accepted candidate is verified against
+    evaluated mesh surfaces and closed-component containment. Prefer a clear
+    candidate that does not introduce another furniture collision.
+    """
+    from modules.mesh_collision import MeshCache, DIRECTIONS, candidate_distance, intersects, translated_intersects
+    cache = cache or MeshCache()
+    moving, fixed = cache.shape(objA), cache.shape(objB)
+    if not intersects(moving, fixed, exact=True):
+        return False
+    room = _room_bounds()
+    existing = [(other, cache.shape(other)) for other in other_objects
+                if other != objA and other != objB]
+    inside, outside = [], []
+    for dx, dy in DIRECTIONS:
+        distance = candidate_distance(moving, fixed, (dx,dy))
+        if distance is None:
+            continue
+        delta = (dx*distance, dy*distance, 0)
+        collisions = sum(translated_intersects(moving, shape, delta) for _, shape in existing)
+        record = (collisions, distance, dx, dy, delta)
+        if (moving.low[0]+delta[0] >= room[0]-1e-6 and moving.high[0]+delta[0] <= room[1]+1e-6
+                and moving.low[1]+delta[1] >= room[2]-1e-6 and moving.high[1]+delta[1] <= room[3]+1e-6):
+            inside.append(record)
+        else:
+            outside.append(record)
+    choices = inside or (outside if allow_expand else [])
+    if not choices:
+        return False
+    _, _, _, _, delta = min(choices)
+    objA.location += Vector(delta)
     bpy.context.view_layer.update()
-    return False
+    return True
 
 
-def separate_objects(objA, objB, sizeA='medium', sizeB='medium', directions_to_skip=None):
+def separate_objects(objA, objB, sizeA='medium', sizeB='medium', directions_to_skip=None, *, cache=None, other_objects=(), allow_expand=False, allow_stack=True):
     if directions_to_skip is None:
         directions_to_skip = {}
 
@@ -1015,25 +965,24 @@ def separate_objects(objA, objB, sizeA='medium', sizeB='medium', directions_to_s
     objA_is_grounded = objA_name in ground_objs
     objB_is_grounded = objB_name in ground_objs
 
-    # Check if objects overlap
-    overlap_percentage = calculate_overlap_percentage(objA, objB)
-    if overlap_percentage == 0:
-        return False  # No overlap, no action needed
-
-    print('---|',round(overlap_percentage,2))
-    print('---|',directions_to_skip)
+    # A mesh narrow phase, not a bounding-box percentage, decides whether
+    # another placement action is necessary.
+    from modules.mesh_collision import MeshCache, intersects
+    cache = cache or MeshCache()
+    if not intersects(cache.shape(objA), cache.shape(objB), exact=True):
+        return False
 
     # Mapping sizes to integers for comparison
     rankA = SIZE_MAP[sizeA]
     rankB = SIZE_MAP[sizeB]
 
     # Apply the rules based on size comparison
-    if rankA < rankB and objB_has_surface and not objA_is_grounded:
+    if allow_stack and rankA < rankB and objB_has_surface and not objA_is_grounded:
         # Move objA on top of objB
         move_obj_on_top(objA, objB)
         move_obj_to_fit_on_top(objA, objB)
         moved = True
-    elif rankB < rankA and objA_has_surface and not objB_is_grounded:
+    elif allow_stack and rankB < rankA and objA_has_surface and not objB_is_grounded:
         # Move objB on top of objA
         move_obj_on_top(objB, objA)
         move_obj_to_fit_on_top(objB, objA)
@@ -1042,9 +991,9 @@ def separate_objects(objA, objB, sizeA='medium', sizeB='medium', directions_to_s
         # Same size, grounded, or no surface
         # Move the smaller object away from the larger one
         if rankA <= rankB:
-            moved = move_objects_apart(objA, objB, directions_to_skip)
+            moved = move_objects_apart(objA, objB, directions_to_skip, cache=cache, other_objects=other_objects, allow_expand=allow_expand)
         else:
-            moved = move_objects_apart(objB, objA, directions_to_skip)
+            moved = move_objects_apart(objB, objA, directions_to_skip, cache=cache, other_objects=other_objects, allow_expand=allow_expand)
     #bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     bpy.context.view_layer.update()
     return moved
@@ -1107,17 +1056,28 @@ def expand_room_to_contain_objects(inputs, clearance=0.01):
     walls['Front Wall'].location.x += max_x-current_max_x
     walls['Right Wall'].location.y += min_y-current_min_y
     walls['Left Wall'].location.y += max_y-current_max_y
-    walls['Left Wall'].dimensions.x = walls['Right Wall'].dimensions.x = max_x-min_x
-    walls['Front Wall'].dimensions.y = walls['Back Wall'].dimensions.y = max_y-min_y
+    # Interior limits do not include wall thickness. The outer rectangle
+    # includes the full four wall slabs; otherwise every expanded corner has
+    # an unfilled thickness-sized square and asymmetrical expansion can leave
+    # the wall span centered at its old location.
+    outer_min_x = min_x - walls['Back Wall'].dimensions.x
+    outer_max_x = max_x + walls['Front Wall'].dimensions.x
+    outer_min_y = min_y - walls['Right Wall'].dimensions.y
+    outer_max_y = max_y + walls['Left Wall'].dimensions.y
+    for name in ('Left Wall','Right Wall'):
+        walls[name].location.x = (outer_min_x+outer_max_x)/2
+        walls[name].dimensions.x = outer_max_x-outer_min_x
+    for name in ('Front Wall','Back Wall'):
+        walls[name].location.y = (outer_min_y+outer_max_y)/2
+        walls[name].dimensions.y = outer_max_y-outer_min_y
 
-    # Blender dimensions is derived from the dependency graph. Assigning X and
-    # then Y separately reads stale X on the second assignment and silently
-    # undoes the width change. Update the whole vector atomically.
-    floor.dimensions = (max_x-min_x, max_y-min_y, floor.dimensions.z)
+    # Apply both floor dimensions simultaneously and retain the floor below the
+    # perimeter slabs; the room's usable area is still the interior faces.
+    floor.dimensions = (outer_max_x-outer_min_x, outer_max_y-outer_min_y, floor.dimensions.z)
     bpy.context.view_layer.update()
     floor_centre = get_centroid(floor)
-    floor.location.x += (min_x+max_x)/2-floor_centre.x
-    floor.location.y += (min_y+max_y)/2-floor_centre.y
+    floor.location.x += (outer_min_x+outer_max_x)/2-floor_centre.x
+    floor.location.y += (outer_min_y+outer_max_y)/2-floor_centre.y
     bpy.context.view_layer.update()
     return True
 
@@ -1130,101 +1090,85 @@ def _fixed_collision_objects(sorted_objects):
     )
 
 
-def _resolve_collision_cycle(sorted_objects, original_centres):
-    '''Resolve a repeated pairwise state using whole-scene collision awareness.'''
-    print('---| Object-aware collision recovery activated')
-    fixed = _fixed_collision_objects(sorted_objects)
-    movable_order = list(reversed(list(sorted_objects)))
+def _mesh_layout_conflicts(inputs, cache, *, mounted=False):
+    from modules.mesh_collision import intersects
+    fixed = _fixed_collision_objects(inputs)
+    result = []
+    names = sorted(inputs)
+    for first, second in combinations(names, 2):
+        if first in fixed and second in fixed:
+            continue  # Intentional window + cover assembly.
+        if not mounted and (first in fixed or second in fixed):
+            continue  # Mount these objects before assessing their real pose.
+        a, b = inputs[first]['blender_obj'], inputs[second]['blender_obj']
+        # Cheap world bounds first: avoid tessellating clearly disjoint assets.
+        aa, bb = _collision_box(first, a), _collision_box(second, b)
+        if intersection_volume(aa, bb) <= 0:
+            continue
+        if intersects(cache.shape(a), cache.shape(b), exact=True):
+            result.append((first, second))
+    return result
+
+
+def _layout_state(inputs):
+    return tuple((name, *(round(float(v), 7) for v in row['blender_obj'].location),
+                  round(degrees(row['blender_obj'].rotation_euler.z) % 360, 5))
+                 for name, row in sorted(inputs.items()))
+
+
+def _solve_mesh_layout(inputs, *, mounted=False, enforce_facing=True):
+    """Jointly satisfy instance-facing and actual mesh-separation constraints.
+
+    Each successful positional correction is followed immediately by a new
+    orientation pass, because rotation can itself create a collision. A
+    repeated geometric state or finite iteration exhaustion is an explicit
+    generation failure, never an accepted invalid room.
+    """
+    from modules.mesh_collision import MeshCache
+    cache = MeshCache()
     seen = set()
-    while True:
-        boxes = {
-            name:_collision_box(name, values['blender_obj'])
-            for name,values in sorted_objects.items()
-        }
-        collisions = overlapping_pairs(boxes, fixed)
+    fixed = _fixed_collision_objects(inputs)
+    for _ in range(160):
+        if enforce_facing:
+            _enforce_pair_facing(inputs)
+        if not mounted:
+            expand_room_to_contain_objects(inputs)
+        collisions = _mesh_layout_conflicts(inputs, cache, mounted=mounted)
         if not collisions:
+            if enforce_facing:
+                validate_final_facing(inputs)
             return
-        state = tuple(
-            (name, round(box.min_x,9), round(box.max_x,9), round(box.min_y,9), round(box.max_y,9))
-            for name,box in boxes.items()
-        )
+        state = _layout_state(inputs)
         if state in seen:
-            raise RuntimeError('Object-aware collision recovery repeated a geometric state')
+            raise RuntimeError('Mesh-facing solver repeated a geometric state: ' + repr(collisions))
         seen.add(state)
-        move = choose_recovery_move(boxes, movable_order, original_centres, _room_bounds(), fixed)
-        obj = sorted_objects[move.name]['blender_obj']
-        obj.location.x += move.dx
-        obj.location.y += move.dy
-        bpy.context.view_layer.update()
-        print('---| Object-aware move', move.name, round(move.dx,4), round(move.dy,4),
-              'overlap', round(move.overlap_before,6), 'to', round(move.overlap_after,6))
+        first, second = collisions[0]
+        a, b = inputs[first]['blender_obj'], inputs[second]['blender_obj']
+        others = [row['blender_obj'] for key, row in inputs.items() if mounted or key not in fixed]
+        if first in fixed or second in fixed:
+            moving, stationary = (b, a) if first in fixed else (a, b)
+            moved = move_objects_apart(moving, stationary, cache=cache, other_objects=others)
+        else:
+            # Preserve the model's smaller-object/appropriate-support rule.
+            # After final mesh settlement a remaining collision requires a
+            # horizontal correction, not another provisional bounding-box lift.
+            sa, sb = inputs[first]['size']['category'], inputs[second]['size']['category']
+            moved = separate_objects(a, b, sa, sb, cache=cache, other_objects=others,
+                                     allow_expand=not mounted, allow_stack=not mounted)
+            if not moved:
+                moved = move_objects_apart(b, a, cache=cache, other_objects=others, allow_expand=not mounted)
+        if not moved:
+            raise RuntimeError('No verified mesh-clear placement for ' + first + ' and ' + second)
+    raise RuntimeError('Mesh-facing solver exhausted its finite correction budget')
+
+
+def _resolve_collision_cycle(sorted_objects, original_centres):
+    """Compatibility entry; recovery is now mesh-aware rather than AABB-only."""
+    _solve_mesh_layout(sorted_objects, enforce_facing=False)
 
 
 def adjust_overlapping_objects(inputs):
-    # Sort by size_cat, then by size - move largest objects first, then smaller ones
-    sorted_objects = dict(
-        sorted(inputs.items(),
-        key=lambda item: (SIZE_MAP[item[1]['size']['category']])|int(item[1]['size']['diameter']*10000),
-        reverse=True))
-    original_centres = {
-        name:(values['blender_obj'].location.x, values['blender_obj'].location.y)
-        for name,values in sorted_objects.items()
-    }
-    # Repeat operation until no overlaps remain across all objects
-    locs_before = [Vector((0,0,0))]
-    locs_after = [Vector((1,1,1))]
-    directions_to_skip = {}
-    seen_states = set()
-    recovery_activated = False
-    boundary_repair_required = False
-    architecture = _fixed_collision_objects(sorted_objects)
-    while locs_before!=locs_after:
-        # Keep adjusting until all objects stop moving
-        locs_before = [obj.location.copy() for obj in bpy.context.scene.objects]
-        state = tuple((obj.name, round(obj.location.x,9), round(obj.location.y,9), round(obj.location.z,9))
-                      for obj in bpy.context.scene.objects)
-        if state in seen_states:
-            _resolve_collision_cycle(sorted_objects, original_centres)
-            recovery_activated = True
-            break
-        seen_states.add(state)
-        pairs_checked = []
-        recovery_required = False
-        for obj_nameA,valsA in sorted_objects.items():
-            objA = valsA['blender_obj']
-            obj_size_catA = valsA['size']['category']
-            # Next, make sure object is not overlapping with any other object
-            for obj_nameB,valsB in sorted_objects.items():
-                if obj_nameA==obj_nameB or {obj_nameA,obj_nameB} in pairs_checked:
-                    continue
-                print(obj_nameA,'--',obj_nameB)
-                objB = valsB['blender_obj']
-                obj_size_catB = valsB['size']['category']
-                any_overlap = calculate_overlap_percentage(objA, objB) > 0
-                had_overlap = obj_nameA not in architecture and obj_nameB not in architecture and any_overlap
-                moved = separate_objects(objA, objB, obj_size_catA, obj_size_catB, directions_to_skip)
-                pairs_checked.append({obj_nameA,obj_nameB})
-                if any_overlap and not moved:
-                    boundary_repair_required = True
-                if had_overlap and not moved:
-                    recovery_required = True
-                    break
-            if recovery_required:
-                break
-        if recovery_required:
-            _resolve_collision_cycle(sorted_objects, original_centres)
-            recovery_activated = True
-            break
-        locs_after = [obj.location.copy() for obj in bpy.context.scene.objects]
-        bpy.context.view_layer.update()
-
-    boxes = {name:_collision_box(name, values['blender_obj']) for name,values in sorted_objects.items()}
-    if overlapping_pairs(boxes, _fixed_collision_objects(sorted_objects)):
-        _resolve_collision_cycle(sorted_objects, original_centres)
-        recovery_activated = True
-    if recovery_activated or boundary_repair_required:
-        print('---| Room containment repair activated')
-        expand_room_to_contain_objects(inputs)
+    _solve_mesh_layout(inputs)
 
 
 def adjust_windows_to_walls(chisel_walls=True):
@@ -1267,6 +1211,8 @@ def adjust_windows_to_walls(chisel_walls=True):
 ### FOR RENDERING
 
 def take_snapshot_from_above(filepath):
+    from modules.neutral_background import configure_scene_background
+    configure_scene_background(bpy.context.scene)
     min_coord = Vector((float('inf'), float('inf'), float('inf')))
     max_coord = Vector((-float('inf'), -float('inf'), -float('inf')))
     for obj in bpy.context.scene.objects:
@@ -1628,9 +1574,34 @@ def finalize_room_placement(inputs):
     except ImportError:
         from .support_settlement import settle_objects
     support_moves = settle_objects(inputs)
+    # Mounting and final actual-surface settling can create new intersections.
+    # Correct remaining horizontal conflicts, settle again, and validate the
+    # final geometry itself. Refuse instead of silently publishing a cycle.
+    from modules.mesh_collision import MeshCache
+    seen = set()
+    for _ in range(12):
+        _enforce_pair_facing(inputs)
+        conflicts = _mesh_layout_conflicts(inputs, MeshCache(), mounted=True)
+        if not conflicts:
+            validate_final_facing(inputs)
+            break
+        state = _layout_state(inputs)
+        if state in seen:
+            raise RuntimeError('Final mesh support/facing correction repeated a state: ' + repr(conflicts))
+        seen.add(state)
+        _solve_mesh_layout(inputs, mounted=True)
+        support_moves.extend(settle_objects(inputs))
+    else:
+        raise RuntimeError('Final mesh support/facing correction did not converge')
     if support_moves:
         print('---| Final mesh support settlement:', json.dumps(support_moves))
     return support_moves
+
+
+def place_room_entrance(inputs):
+    """Add an architectural portal after furniture and wall placement."""
+    from modules.entrance_blender import install
+    return install(inputs, _room_bounds(), subtract_overlap)
 
 
 def imagination_object_output_record(obj_name, asset_name, inputs):
@@ -1664,6 +1635,8 @@ def visualize(inputs):
     inputs: a dictionary of final object locations
     output: PNG file of the 3D scene in the output folder'''
 
+    from modules.neutral_background import neutralize_ambient_world
+    neutralize_ambient_world(bpy.context.scene)
     bpy.context.view_layer.update()
     og_inputs, inputs, params = load_variables(inputs)
 
@@ -1672,8 +1645,9 @@ def visualize(inputs):
     inputs,params = load_assets(inputs,params)
 
     ## Get object/wall/floor colors into one dictionary and normalize to 0-1 scale
+    from modules.color_sampling import srgb_to_linear
     colors = {
-        vals['asset_name'] if 'asset_name' in vals else obj_name.lower():Vector(vals['color'])/255
+        vals['asset_name'] if 'asset_name' in vals else obj_name.lower():Vector(srgb_to_linear(vals['color']))
         for obj_name,vals in dict(inputs,**params).items()}
 
     # Make all objects uniform size
@@ -1717,6 +1691,8 @@ def visualize(inputs):
     if os.environ.get('SOILIE_ROOM_REQUEST'):
         from serverless.renderer.room_fit import apply_serverless_room_fit
         room_fit_result = apply_serverless_room_fit()
+
+    entrance = place_room_entrance(inputs)
 
     # Add light for any lamps, if present
     lights, max_lum_lamp, max_lum_window = add_light_to_lamps_and_windows()
@@ -1833,12 +1809,15 @@ def visualize(inputs):
         "status": "success",
         "path": os.path.join(os.getcwd(),'output',curr_out_folder),
         "filename":filename,
-        "data": output}
+        "data": output,
+        "entrance": entrance}
     if room_fit_result is not None:
         result_dict['room'] = room_fit_result
     result_json = json.dumps(result_dict)
 
     ## Remove generated objects so repeated local generations remain safe
+    if "soilieEntrance" in bpy.context.scene:
+        del bpy.context.scene["soilieEntrance"]
     bpy.ops.object.select_all(action='DESELECT')
     for obj in list(bpy.context.scene.objects):
         if obj.name.lower() not in {'camera', 'light'}:

@@ -1079,16 +1079,8 @@ def loadObjectSizes(objects):
 
 
 def retrieve_realistic_object_color(df_obj_cols,obj_name):
-    filtered_df = df_obj_cols[df_obj_cols['object_name'] == obj_name]
-    if filtered_df.empty:
-        # if no color found, use random color of another object
-        filtered_df = df_obj_cols
-        #return (255,255,255)
-    rows = filtered_df.to_dict(orient='records')
-    weights = filtered_df['count'].tolist()
-    sampled_row = random.choices(rows, weights=weights, k=1)[0]
-    color = (sampled_row['R'],sampled_row['G'],sampled_row['B'])
-    return color
+    from modules.color_sampling import draw_rgb
+    return draw_rgb(df_obj_cols, obj_name)[0]
 
 
 def calculateCoords(
@@ -1129,17 +1121,21 @@ def calculateCoords(
         df = pd.read_csv('./data/triplets.csv')
         require_canonical_triplet_columns(df.columns, source='./data/triplets.csv')
 
-        df = df.sample(frac=1).reset_index(drop=True)
-        df = df.drop_duplicates(subset=['objectA','objectB','objectC'],keep='first')
-        dictionary = {}
-        for i, row in df.iterrows():
-            objA = row['objectA']
-            objB = row['objectB']
-            objC = row['objectC']
-
-            comboData = [row['distanceAB'],row['distanceAC'],row['distanceAO'],
-                         row['angleBAC'],row['angleOAB'],row['angleOAC'],1]
-            dictionary[(objA, objB, objC)] = comboData
+        # Keep every original observation available. An ordered category triple
+        # can occur more than once for distinct partner instances. Selecting a
+        # single category-keyed row before constructing those instances makes
+        # them share one observation (and often the same initial position).
+        # Filter only to categories present in this request; every matching row
+        # remains a candidate, including repeated numerical observations.
+        labels = set(objects)
+        df = df.loc[df['objectA'].isin(labels) & df['objectB'].isin(labels)
+                    & df['objectC'].isin(labels)]
+        dictionary = {
+            key: tuple(tuple(row) + (1,) for row in group[[
+                'distanceAB', 'distanceAC', 'distanceAO', 'angleBAC',
+                'angleOAB', 'angleOAC']].itertuples(index=False, name=None))
+            for key, group in df.groupby(['objectA','objectB','objectC'], sort=False)
+        }
 
     else:
         print_debug and print(f'ERROR: Wrong method selected for calculateCoords: {method}.')
@@ -1179,22 +1175,28 @@ def calculateCoords(
     sizes = loadObjectSizes(objects)
 
     # ensure distance AB is the same for all triplets, so make it equal to mean distance AB of all triplets
-    all_ab_dists = []
-    for combo in combos:
-        all_ab_dists.append(float(dictionary[tuple(combo)][0]))
+    # Draw independently WITH replacement for each instance triple, including
+    # repeated category keys. Use each exact draw for both the common anchor
+    # mean and reconstruction; never redraw while constructing that partner.
+    selected_rows = [random.choice(dictionary[tuple(combo)]) if method == 'sampling'
+                     else dictionary[tuple(combo)] for combo in combos]
+    all_ab_dists = [float(row[0]) for row in selected_rows]
     d_ab = np.mean(all_ab_dists) # universal distance AB for all triplets
 
     triplets = []
     for i, combo in enumerate(combos): # for each combo
-        combo_key = tuple(combo)
-        data = dictionary[combo_key] # find triplet data
+        data = selected_rows[i]
         print_debug and print("INFO: Setting up combo: "+ repr(combo))
         # set up variables
         objA,objB,objC = combo_instance_names[i]
 
-        #d_ab = float(data[0])   # distance between objA and objB
-        d_ac = float(data[1])   # distance between objA and objC
-        d_ao = float(data[2])   # distance between objA and camera
+        # Only AB is reconciled to the common anchor length. Keep the sampled
+        # metric AC and AO: corpus analysis found weak conditional co-scaling
+        # and substantially worse distance prediction under uniform scaling.
+        # The result is deliberately not a whole-triplet similarity transform;
+        # see docs/anchor-distance-reconciliation.md.
+        d_ac = float(data[1])
+        d_ao = float(data[2])
         aBAC = float(data[3]) # angle BAC
         aOAB = float(data[4]) # angle OAB
         aOAC = float(data[5]) # angle OAC
@@ -1233,7 +1235,10 @@ def calculateCoords(
     finalCoords['WALL'] = tuple()
     finalCoords['FLOOR'] = tuple()
 
-    df_obj_cols = pd.read_csv('./data/object_colors.csv')
+    from modules.color_sampling import compact_palette_if_present
+    df_obj_cols = compact_palette_if_present('./data/object_colors.npz')
+    if df_obj_cols is None:
+        df_obj_cols = pd.read_csv('./data/object_colors.csv')
     obj_colors = {}
     for obj in finalCoords.keys():
         obj_color = retrieve_realistic_object_color(df_obj_cols,obj.split('.')[0].lower())

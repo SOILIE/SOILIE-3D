@@ -182,44 +182,23 @@ class Frame:
     def addObject(self,obj):
         self.objects.append(obj)
 
-    def extract_pixel_colors(self,name,coords):
-        # Create a mask image of the same size as the original image
-        mask_image = Image.new('L', self.background.size, 0)
-        ImageDraw.Draw(mask_image).polygon(coords, outline=1, fill=1)
-        mask = mask_image.load()
-        pixels = self.background.load()
-        # Collect unique RGB values within the polygon and count their occurrences
-        color_counts = {}
-        for y in range(self.background.size[1]):
-            for x in range(self.background.size[0]):
-                if mask[x, y] == 1:
-                    color = pixels[x, y][:3]
-                    # exclude pixels that are close enough to fully black or white
-                    if all(c<20 for c in color) or all(c>235 for c in color):
-                        continue
-                    elif color in color_counts:
-                        color_counts[color] += 1
-                    else:
-                        color_counts[color] = 1
-        # Drop color counts with less than 25 pixels (these are extreme outliers)
-        color_counts = {col:c for col,c in color_counts.items() if c>25}
-        data = {'object_name': [], 'R': [], 'G': [], 'B': [], 'count': []}
-        for color, count in color_counts.items():
-            data['object_name'].append('_'.join(ast.literal_eval(name)[0].split()))
-            data['R'].append(color[0])
-            data['G'].append(color[1])
-            data['B'].append(color[2])
-            data['count'].append(count)
-        df = pd.DataFrame(data)
-        obj_colors_filename = './data/object_colors.csv'
-        if exists(obj_colors_filename):
-            # combine counts from previous runs and re-save csv
-            df_old = pd.read_csv(obj_colors_filename)
-            df_new = pd.concat([df_old,df])
-            df = df_new.groupby(['object_name', 'R', 'G', 'B'], as_index=False)['count'].sum().reset_index()
-        if 'index' in df.columns:
-            df.drop(columns=['index'],inplace=True)
-        df.to_csv(obj_colors_filename,index=False)
+    def extract_pixel_colors(self, name, coords):
+        # Compatibility entry for a single already segmented object.
+        self.collect_frame_colors({name: [coords]})
+
+    def collect_frame_colors(self, polygons):
+        from modules.color_sampling import COLOR_COLUMNS, annotated_pixel_histogram
+        regions = {name: (normalize_object_class(ast.literal_eval(name)[0]).replace(' ', '_'), parts)
+                   for name, parts in polygons.items()}
+        rows = annotated_pixel_histogram(self.background, regions)
+        if not rows:
+            return
+        df = pd.DataFrame(rows, columns=COLOR_COLUMNS)
+        target = './data/object_colors.csv'
+        if exists(target):
+            df = pd.concat([pd.read_csv(target), df])
+        df = df.groupby(['object_name', 'R', 'G', 'B'], as_index=False)['count'].sum()
+        df.to_csv(target, index=False)
 
 
     def update(self):
@@ -294,7 +273,7 @@ class Frame:
         return self
 
 
-    def drawPolygons(self, polygons, datasetName):
+    def drawPolygons(self, polygons, datasetName, color_polygons=None):
         '''draw a set of polygons filled with colour of corresponding objects
         polygons:   a dictionary of object_name:[(x,y)..(x,y)] pairs'''
         sys.stdout.write("\tdrawing polygons:"); sys.stdout.flush()
@@ -303,13 +282,12 @@ class Frame:
             print("ERROR: Can't draw to empty image! (update first)")
         else:
             draw = ImageDraw.Draw(self.image)
+            self.collect_frame_colors(color_polygons if color_polygons is not None else {name: [coords] for name, coords in polygons.items()})
             for name,coord in polygons.items():
                 colour = (255,255,255,140)
                 for o in self.objects:
                     if str(o.getName()) == name:
                         colour = o.colour
-                # extract pixel colors and store in memory as csv
-                self.extract_pixel_colors(name,coord)
                 # draw the colored polygon
                 draw.polygon(coord,fill=colour)
             for name,coord in self.labels.items():
@@ -1051,6 +1029,7 @@ def processJSON(
         exceptions   = []
         conflicts    = []
         polygons     = {}
+        color_polygons = {}
         for polygon in f['polygon']:
             ID = polygon['object']
             if type(ID) is not int or ID < 0 or ID >= len(objects) or not objects[ID]:
@@ -1068,6 +1047,7 @@ def processJSON(
                 currentObject = SceneObject(ID,objects[ID]['name'])
                 allObjects.append(currentObject)
             polygons[str(currentObject.getName())] = []
+            color_polygons.setdefault(str(currentObject.getName()), []).append(polygons[str(currentObject.getName())])
             currentObject.addFrame(name,currentFrame)
             if len(polygon['x']) != len(polygon['y']):
                 raise SourceGeometryError(
@@ -1092,7 +1072,7 @@ def processJSON(
         sys.stdout.flush()
         currentFrame = (currentFrame.update()
                                .calculateCentroids(polygons)
-                               .drawPolygons(polygons,datasetName)
+                               .drawPolygons(polygons,datasetName,color_polygons)
                                .process3dPoints(outputScenePath,plot))
 
         allFrames.append(currentFrame)

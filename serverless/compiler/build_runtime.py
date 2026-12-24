@@ -116,6 +116,16 @@ def record_model_provenance(repository: Path, output: Path) -> dict:
     sources = [repository / "suggested_setup.blend", repository / "assets" / "asset_rotations.csv"]
     sources.extend(repository / "assets" / path.name for path in sorted((repository / "assets").glob("*.obj")))
     sources.extend(repository / "data" / name for name in MODEL_DATA_FILES)
+    # The compact file is an optional exact cache of the canonical RGB CSV.
+    # Record it and its binding receipt when local research consumes it.
+    compact = repository / "data" / "object_colors.npz"
+    if compact.is_file():
+        from modules.color_sampling import compact_palette_if_present
+        compact_palette_if_present(compact)
+        sources.extend((compact, compact.with_suffix(".receipt.json")))
+    sources.extend(sorted((repository / "assets" / "entrance").glob("*.glb")))
+    if (repository / "assets" / "entrance" / "sources.json").is_file():
+        sources.append(repository / "assets" / "entrance" / "sources.json")
     sources.extend(sorted((repository / "modules").glob("*.py")))
 
     for source in sources:
@@ -130,8 +140,8 @@ def record_model_provenance(repository: Path, output: Path) -> dict:
         "serverless/renderer/room_fit.py": sha256(repository / "serverless" / "renderer" / "room_fit.py"),
         "renderHook": "after adjust_windows_to_walls and before add_light_to_lamps_and_windows",
         "optionalRoomFitChangesInteriorPlacement": False,
-        "collisionRecoveryChangesOnlyRepeatedStates": True,
-        "collisionRecovery": "deterministic whole-scene recovery after a repeated pairwise geometry state",
+        "collisionRecoveryChangesOnlyRepeatedStates": False,
+        "collisionRecovery": "actual evaluated mesh-aware pair correction and final orientation recheck",
         "supportSettlement": "deterministic vertical mesh contact after overlap correction and final floor containment",
         "supportSettlementToleranceM": 1e-5,
     }

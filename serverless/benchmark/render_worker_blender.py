@@ -40,7 +40,8 @@ def main():
     stages = {}
     observed_inputs = None
     original_overlap = model.adjust_overlapping_objects
-    original_finalize = model.finalize_room_placement
+    final_hook = "place_room_entrance" if hasattr(model, "place_room_entrance") else "finalize_room_placement"
+    original_finalize = getattr(model,final_hook)
     started = time.perf_counter()
 
     def observe(inputs, stage):
@@ -69,7 +70,7 @@ def main():
         return result
 
     model.adjust_overlapping_objects = overlap
-    model.finalize_room_placement = finalize
+    setattr(model,final_hook,finalize)
     random.seed(args.seed)
     model.visualize(json.loads(args.input.read_text(encoding='utf-8')))
 

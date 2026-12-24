@@ -93,6 +93,8 @@ def snapshot(inputs, stage, measure_support=False, measure_solids=False):
     result = {"schemaVersion": 2, "stage": stage, "units": "m", "objects": objects,
             "room": {"polygon": [[xmin,ymin],[xmax,ymin],[xmax,ymax],[xmin,ymax]], "floorZ": floor_z,
                      "boundarySource": "SOILIE-3D interior wall faces, before cutaway or optional room fitting"}}
+    if stage == "final" and "soilieEntrance" in bpy.context.scene:
+        result["room"]["entrances"] = [json.loads(bpy.context.scene["soilieEntrance"])]
     if stage == "final":
         tolerance = 1e-6
         outside = [row["id"] for row in objects if row["kind"] == "furniture" and (
@@ -128,7 +130,7 @@ def main():
     spec = importlib.util.spec_from_file_location("observed_model", "modules/render.py")
     model = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(model)
-    original_overlap, original_finalize = model.adjust_overlapping_objects, model.finalize_room_placement
+    original_overlap, original_finalize = model.adjust_overlapping_objects, model.place_room_entrance
     stages, captured_inputs = {}, None
     observation_seconds = 0.0
     started = time.perf_counter()
@@ -160,7 +162,7 @@ def main():
         return result
 
     model.adjust_overlapping_objects = overlap
-    model.finalize_room_placement = finalize
+    model.place_room_entrance = finalize
     random.seed(args.seed)
     try:
         model.visualize(json.loads(args.input.read_text(encoding="utf-8")))

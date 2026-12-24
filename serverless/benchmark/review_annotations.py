@@ -9,6 +9,7 @@ import math
 LEGACY_PRESENTATION_VERSION = 'functional-fronts-neutral-labels-v3'
 PREVIOUS_PRESENTATION_VERSION = 'functional-fronts-nightstand-headings-neutral-labels-v4'
 PRESENTATION_VERSION = 'functional-fronts-uniform-neutral-labels-v5'
+DARK_PRESENTATION_VERSION = 'functional-fronts-uniform-charcoal-v6'
 ORDERED_REVIEW_VIEWS = (('plan', 'Plan View'), ('oblique1', 'Oblique View 1'), ('oblique2', 'Oblique View 2'))
 NIGHTSTAND_HEADING_MEANING = 'saved placement heading; not a drawer/access direction'
 FRONT_LEGEND = 'The green arrow points from the center of the object toward its front. On a bed, it points toward the foot.'
@@ -109,7 +110,7 @@ def _source_direction(scene, item):
 
 def uses_opposing_obliques(annotation_version):
     """Select explicit review cameras while keeping unversioned archives frozen."""
-    if annotation_version in (PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION):
+    if annotation_version in (PRESENTATION_VERSION, DARK_PRESENTATION_VERSION, PREVIOUS_PRESENTATION_VERSION):
         return True
     if annotation_version in (None, LEGACY_PRESENTATION_VERSION):
         return False
@@ -124,7 +125,7 @@ def includes_placement_headings(annotation_version):
 
 def front_meanings(annotation_version=PRESENTATION_VERSION):
     uses_opposing_obliques(annotation_version)
-    return DECLARED_FRONT_MEANINGS if annotation_version == PRESENTATION_VERSION else FRONT_MEANINGS
+    return DECLARED_FRONT_MEANINGS if annotation_version in (PRESENTATION_VERSION, DARK_PRESENTATION_VERSION) else FRONT_MEANINGS
 
 
 def annotation_meaning(item, *, annotation_version=PRESENTATION_VERSION):
