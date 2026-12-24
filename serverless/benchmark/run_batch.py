@@ -287,6 +287,17 @@ def batch(args):
         if plan_document['cohort'] == 'paired_comparison':
             config['baseline'] = plan_document['baseline']
             config['baselineSceneIds'] = plan_document['baselineSceneIds']
+    primary_boundary = getattr(args, "primary_placement_boundary", False)
+    candidate_file = getattr(args, "review_candidate", None)
+    candidate = None
+    if candidate_file:
+        if not primary_boundary or not args.full or not plan or len(plan) != 1:
+            raise ValueError("Review capture requires one original primary placement with checkpoint mode")
+        from serverless.benchmark.review_render_candidates import validate
+        candidate = validate(json.loads(candidate_file.read_bytes()))
+        config["reviewCandidate"] = candidate
+    if primary_boundary:
+        config["primaryPlacementBoundary"] = True
     rows = checkpoint_rows(args.output)
     config, provenance_segment = prepare_manifest(
         manifest, config, rows, args.compatible_maintenance_resume,
@@ -338,6 +349,13 @@ def batch(args):
             for variable in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
                 environment[variable] = '1'
         environment.pop("SOILIE_ROOM_REQUEST", None)
+        if primary_boundary:
+            for name in ("SOILIE_CAPTURE_CHECKPOINT", "SOILIE_REVIEW_RENDER_CRITERIA", "SOILIE_BENCHMARK_START_NS"):
+                environment.pop(name, None)
+            environment["SOILIE_BENCHMARK_START_NS"] = str(time.perf_counter_ns())
+            if candidate:
+                environment["SOILIE_CAPTURE_CHECKPOINT"] = "1"
+                environment["SOILIE_REVIEW_RENDER_CRITERIA"] = json.dumps(candidate,separators=(",",":"))
         with (work/"process.log").open("wb") as log:
             process = subprocess.Popen(supervised(command), cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
                                        env=environment, start_new_session=os.name == "posix")
@@ -363,6 +381,18 @@ def batch(args):
                 raise
         row["wallSeconds"] = time.perf_counter()-started
         row["generationSeconds"] = row["wallSeconds"]-row.get("observationSeconds", 0)
+        if primary_boundary and row["status"] == "complete":
+            row["workerWallSeconds"] = row["wallSeconds"]
+            row["wallSeconds"] = row["generationBoundaryWallSeconds"]
+            row["generationSeconds"] = row["generationBoundarySeconds"]
+            if row["generationSeconds"] < 0 or row["wallSeconds"] > row["workerWallSeconds"] + .1:
+                raise RuntimeError("Invalid original placement timing boundary")
+        if primary_boundary and row["status"] == "failed" and (work/"capture.json").exists():
+            # A failure after the final placement clock is not a native placement timeout.
+            capture = json.loads((work/"capture.json").read_bytes())
+            if "generationBoundarySeconds" in capture:
+                row["errorCode"] = "POST_PLACEMENT_FAILURE"
+                row["postPlacementCapture"] = capture
         row["executionLog"] = retain_execution_log(work/"process.log")
         log_text = (work/"process.log").read_text(errors="replace")
         row["collisionRecoveryActivated"] = "Object-aware collision recovery activated" in log_text
@@ -371,7 +401,7 @@ def batch(args):
         if (work/"selection.json").exists():
             row["selection"] = json.loads((work/"selection.json").read_text())["objects"]
         if row["status"] != "complete":
-            if "Object-aware collision recovery repeated a geometric state" in log_text:
+            if row["errorCode"] != "POST_PLACEMENT_FAILURE" and "Object-aware collision recovery repeated a geometric state" in log_text:
                 row["errorCode"] = "COLLISION_RECOVERY_ASSERTION"
             trace_start = log_text.find("Traceback")
             row["errorTrace"] = log_text[trace_start:trace_start+2400] if trace_start >= 0 else ""
@@ -380,7 +410,8 @@ def batch(args):
         attempted += 1
         print(json.dumps({"attempts": attempted, "completed": completed, "lastStatus": row["status"],
                           "lastSeconds": round(row["wallSeconds"],2)}), flush=True)
-        if not args.full:
+        if (not args.full or (primary_boundary and not row.get("reviewRenderDecision", {}).get("eligible"))) \
+                and row.get("errorCode") != "POST_PLACEMENT_FAILURE":
             shutil.rmtree(work)
 
 
@@ -446,6 +477,8 @@ def main():
     parser.add_argument("--object-count", type=int, choices=range(3, 9))
     parser.add_argument("--no-duplicates", action="store_true")
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--primary-placement-boundary", action="store_true")
+    parser.add_argument("--review-candidate", type=Path)
     parser.add_argument("--support", action="store_true")
     parser.add_argument("--solid-mesh-overlap", action="store_true")
     parser.add_argument("--compatible-maintenance-resume", action="store_true",

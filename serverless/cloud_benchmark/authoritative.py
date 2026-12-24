@@ -272,7 +272,9 @@ def load_plan(root, verify_runtime=True):
                 or any(key in config for key in ('function', 'image', 'bucket', 'budgetRoot', 'budgetUSD', 'rateCard',
                                                 'lambdaConcurrency', 'memoryMB', 'ephemeralMB'))):
             raise ValueError('A local-only plan must defer cloud execution without stale cloud resource/cost pins')
-    local_r2_evidence.selected(plan)
+    if local_r2_evidence.selected(plan):
+        from serverless.cloud_benchmark.local_candidate_plan import validate_local
+        validate_local(plan)
     if verify_runtime and (config.get('objectCountDefinition') != OBJECT_COUNT_DEFINITION
                            or config.get('objectCountPolicy') != OBJECT_COUNT_POLICY):
         raise ValueError('Object-count semantics changed; qualify and freeze a new campaign')
@@ -369,6 +371,10 @@ def prepare(args):
         mixed = allocation(8, 'authoritative', PLATFORMS)
         body['requests'] = [task for task in mixed if task['platform'] == 'local']
         body['mixedAllocationSha256'] = digest(mixed)
+        from serverless.cloud_benchmark.local_candidate_plan import freeze
+        if not getattr(args, 'cloud_plan', None) or not getattr(args, 'render_plan', None):
+            raise ValueError('Mixed local half requires the original cloud plan and frozen shared render shortlist')
+        body.update(freeze(read(args.cloud_plan), read(args.render_plan), mixed, snapshot))
         body['cloudParity']['reason'] = 'Direct-R2 Lambda half uses the same frozen mixed allocation; parity still must be verified before analysis.'
     body['planSha256'] = digest(body)
     path = args.root / 'plan.json'
@@ -466,6 +472,12 @@ def verify_attempt_evidence(root, row, plan=None, *, client=None):
                             else load_artifact(root, row, plan, client=client))
             elif file_digest(root / row[name]) != row[sha_name]:
                 raise ValueError('Retained attempt evidence changed: ' + row['requestId'])
+    if plan is not None and local_r2_evidence.selected(plan) and row['status'] == 'complete':
+        from serverless.cloud_benchmark.local_render_evidence import decision, verify_remote
+        if decision(plan, row, artifact):
+            verify_remote(client, plan, row, artifact, row.get('renderCheckpoint'))
+        elif row.get('renderCheckpoint'):
+            raise ValueError('Unplanned native checkpoint receipt')
     return artifact
 
 
@@ -602,6 +614,9 @@ def finish_local(root, plan, attempt, returncode, *, client=None):
         attempt.update(native_local_failure_metadata(row))
     if returncode and row['status'] == 'complete':
         raise ValueError('Worker exited unsuccessfully after writing completed evidence')
+    if local_r2_evidence.selected(plan):
+        from serverless.cloud_benchmark.local_render_evidence import archive_candidate
+        archive_candidate(root, plan, attempt, row, client)
     archive_attempt(root, attempt, plan, client=client)
 
 
@@ -610,6 +625,8 @@ def local_archive_client(args, plan):
         return None
     if not local_r2_evidence.selected(plan) or not getattr(args, 'r2_credential_file', None):
         raise ValueError('Mixed local half requires the frozen private R2 archive and existing credential file before dispatch')
+    from serverless.cloud_benchmark.local_candidate_plan import validate_local
+    validate_local(plan)
     from serverless.cloud_benchmark.r2_direct_client import client
     return client(args.r2_credential_file)
 
@@ -653,6 +670,13 @@ def local_run(args, plan):
                            '--target', '1', '--max-attempts', '1', '--timeout', '900',
                            '--blender-threads', '1', '--parallel-workers', '6',
                            '--support', '--solid-mesh-overlap']
+                if storage is not None:
+                    command.append('--primary-placement-boundary')
+                    candidate = plan['renderCandidates'].get(task['id'])
+                    if candidate:
+                        criteria_file = folder / 'review-candidate.json'
+                        write_json(criteria_file, candidate['criteria'])
+                        command.extend(('--full', '--review-candidate', str(criteria_file)))
                 environment = {**os.environ, 'PYTHONHASHSEED': '0', 'OMP_NUM_THREADS': '1',
                                'OPENBLAS_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1', 'NUMEXPR_NUM_THREADS': '1'}
                 handle = (folder / 'controller.log').open('ab')
@@ -1163,7 +1187,9 @@ def main():
     freeze_parser.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=list(PLATFORMS),
                                help='Freeze local-only or the ordered local lambda condition')
     freeze_parser.add_argument('--mixed-local-half', action='store_true',
-                               help='Freeze only the local half of the exact mixed 3â€“8 allocation, not separately seeded local-only requests')
+                               help='Freeze only the local half of the exact mixed 3Ã¢â‚¬â€œ8 allocation, not separately seeded local-only requests')
+    freeze_parser.add_argument('--cloud-plan', type=Path, help='Original completed direct-R2 authoritative plan')
+    freeze_parser.add_argument('--render-plan', type=Path, help='Original shared frozen shortlist')
     freeze_parser.add_argument('--archive-date',
                                help='Frozen public S3 output date; pilots and exact logs stay private')
     for name in ('runtime', 'provenance', 'blender', 'source-audit'):

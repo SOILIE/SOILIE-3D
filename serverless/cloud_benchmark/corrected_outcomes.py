@@ -48,7 +48,7 @@ def validated_artifact_outcome(task, plan, receipt, artifact, *, model_failure=N
 
 def native_local_failure_metadata(row):
     """Only a retained native timeout or explicit geometry refusal is terminal."""
-    if row.get('status') != 'failed':
+    if row.get('status') != 'failed' or row.get('errorCode') == 'POST_PLACEMENT_FAILURE':
         return {}
     wall = row.get('wallSeconds')
     if (row.get('errorCode') == 'TIMEOUT' and type(wall) in (int, float)
@@ -144,7 +144,7 @@ def reconcile(tasks, outcomes):
 
 
 def reconcile_publication(outcomes):
-    """Use exactly the mixed 3â€“8-object allocation, never a local-only reseed."""
+    """Use exactly the mixed 3Ã¢â‚¬â€œ8-object allocation, never a local-only reseed."""
     return reconcile(allocation(8, 'authoritative', PLATFORMS), outcomes)
 
 

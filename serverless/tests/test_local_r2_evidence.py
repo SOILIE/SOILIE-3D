@@ -27,7 +27,7 @@ class Storage:
         self.puts += 1
         if key in self.objects:
             raise Precondition()
-        self.objects[key] = request["Body"]
+        self.objects[key] = request["Body"].read() if hasattr(request["Body"], "read") else request["Body"]
 
     def get_object(self, *, Bucket, Key):
         assert Bucket == archive.R2_BUCKET
@@ -41,7 +41,7 @@ class LocalR2Tests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.plan = {"configuration": {"privateR2Local": dict(archive.CONFIG)},
                      "mixedAllocationSha256": "b"*64, "planSha256": "a"*64,
-                     "platforms": ["local"], "phase": "authoritative"}
+                     "platforms": ["local"], "phase": "authoritative", "renderCandidates": {}}
         self.raw = b'{ "status": "complete", "original": true }'
         self.attempt = {"planSha256": self.plan["planSha256"], "requestId": "local-bedroom-0000",
                         "attempt": 1, "status": "complete", "sha256": hashlib.sha256(self.raw).hexdigest(),
