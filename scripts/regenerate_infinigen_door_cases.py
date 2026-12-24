@@ -9,7 +9,7 @@ retries. Each attempt is retained; previous study scenes are never overwritten.
 import argparse, concurrent.futures, hashlib, json, os, subprocess, sys
 from pathlib import Path
 from serverless.benchmark.infinigen_task import COMMIT
-from serverless.benchmark.front_infinigen_native import BlendObjects
+from serverless.cloud_benchmark.front_infinigen_native import BlendObjects
 from serverless.benchmark.entrance_evidence import match_native_cutters
 from serverless.benchmark.stimuli import semantic_signature
 
