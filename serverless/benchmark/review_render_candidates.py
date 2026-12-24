@@ -76,3 +76,23 @@ def eligible(scene,criteria):
         if compatible(own,target,anchor) and abs(d-r["density"])<=MAX_DIFFERENCE:
             matches.append({"id":r["id"],"model":r["model"],"substitutions":delta,"densityDifference":abs(d-r["density"])})
     return {"eligible":bool(matches),"density":d,"matches":matches}
+
+
+def decisions_equivalent(a, b):
+    """Compare identical candidate memberships across Blender and host Python.
+
+    Float summation may differ by a few ulps across runtimes. The calipers and
+    membership are exact: this tolerance never adds or removes a candidate.
+    """
+    def close(x, y):
+        return (type(x) in (float, int) and type(y) in (float, int)
+                and math.isfinite(x) and math.isfinite(y)
+                and math.isclose(x, y, rel_tol=0.0, abs_tol=1e-12))
+    if not isinstance(a, dict) or not isinstance(b, dict): return False
+    if set(a) != {'eligible','density','matches'} or set(b) != set(a): return False
+    if type(a['eligible']) is not bool or a['eligible'] is not b['eligible'] or not close(a['density'], b['density']): return False
+    if not isinstance(a['matches'], list) or not isinstance(b['matches'], list) or len(a['matches']) != len(b['matches']): return False
+    for x,y in zip(a['matches'],b['matches']):
+        if not isinstance(x,dict) or not isinstance(y,dict) or set(x) != {'id','model','substitutions','densityDifference'} or set(y) != set(x): return False
+        if any(x[k] != y[k] for k in ('id','model','substitutions')) or not close(x['densityDifference'],y['densityDifference']): return False
+    return True

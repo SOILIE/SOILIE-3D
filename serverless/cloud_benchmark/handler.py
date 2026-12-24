@@ -257,9 +257,12 @@ def lambda_handler(event, context):
                 row['renderCheckpoint']=archive_checkpoint(work,render_upload,request,os.environ['BENCHMARK_R2_HOST'])
             else:
                 if row.get('selection')!=event['expectedInventory']:raise RuntimeError('Selected render inventory changed from frozen preflight')
-                from serverless.benchmark.review_render_candidates import eligible
+                from serverless.benchmark.review_render_candidates import eligible,decisions_equivalent
                 decision=eligible(row['stages']['final'],criteria)
-                if row.get('reviewRenderDecision')!=decision:raise RuntimeError('Candidate matching decision differs')
+                observed=row.get('reviewRenderDecision')
+                if not decisions_equivalent(observed,decision):
+                    print(json.dumps({'candidateDecisionDisagreement':{'capture':observed,'host':decision}},separators=(',',':')),flush=True)
+                    raise RuntimeError('Candidate matching decision differs')
                 if decision['eligible']:row['renderCheckpoint']=archive_checkpoint(work,render_upload,request,os.environ['BENCHMARK_R2_HOST'])
         if row['status'] != 'complete':
             trace = logs.find('Traceback')

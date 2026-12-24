@@ -25,3 +25,15 @@ class RenderCandidateTests(TestCase):
         self.assertFalse(eligible(scene,criteria)['eligible'])
         target['inventory']={'chair':3,'nightstand':1}
         self.assertFalse(eligible(scene,criteria)['eligible'])
+
+
+def test_cross_runtime_decision_equivalence_preserves_exact_membership():
+    from copy import deepcopy
+    from serverless.benchmark.review_render_candidates import decisions_equivalent
+    a={'eligible':True,'density':0.4,'matches':[{'id':'x','model':'layoutgpt','substitutions':1,'densityDifference':0.2}]}
+    b=deepcopy(a); b['density']+=1e-15; b['matches'][0]['densityDifference']+=1e-15
+    assert decisions_equivalent(a,b)
+    b['matches'][0]['id']='y'; assert not decisions_equivalent(a,b)
+    b=deepcopy(a); b['matches']=[]; b['eligible']=False; assert not decisions_equivalent(a,b)
+    b=deepcopy(a); b['density']+=1e-8; assert not decisions_equivalent(a,b)
+    b=deepcopy(a); b['density']=float('nan'); assert not decisions_equivalent(a,b)

@@ -199,9 +199,9 @@ def invoke(storage,lambda_client,p,task,intent,ledger_key):
         if task.get('qualificationMode')=='observer-checkpoint' and row['status']=='complete':
             archive=row.get('renderCheckpoint');verify_archive(storage,archive,intent['resultKey'].removesuffix('.json')+'.zip');receipt['renderCheckpoint']=archive
         elif candidate and row['status']=='complete':
-            from serverless.benchmark.review_render_candidates import eligible
+            from serverless.benchmark.review_render_candidates import eligible,decisions_equivalent
             expected=eligible(row['stages']['final'],candidate['criteria'])
-            if row.get('reviewRenderDecision')!=expected or row.get('selection')!=candidate['expectedInventory']:raise ValueError('Review candidate evidence differs')
+            if not decisions_equivalent(row.get('reviewRenderDecision'),expected) or row.get('selection')!=candidate['expectedInventory']:raise ValueError('Review candidate evidence differs')
             archive=row.get('renderCheckpoint')
             if expected['eligible']:
                 verify_archive(storage,archive,intent['resultKey'].removesuffix('.json')+'.zip')
