@@ -182,7 +182,23 @@ def lambda_handler(event, context):
                                        stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
             try:
                 # Leave time to persist a failed attempt before Lambda's watchdog.
-                process.wait(timeout=max(1, min(900, context.get_remaining_time_in_millis()/1000-20)))
+                limit=max(1, min(900, context.get_remaining_time_in_millis()/1000-20))
+                if os.environ.get('SOILIE_NATIVE_STAGE_DIAGNOSTIC')=='1':
+                    deadline=time.monotonic()+limit
+                    position=0
+                    with (work/'process.log').open('rb') as trace:
+                        while True:
+                            trace.seek(position)
+                            for line in trace:
+                                if not line.endswith(b'\n'):break
+                                position=trace.tell()
+                                if line.startswith(b'SOILIE_NATIVE_STAGE '):
+                                    print(line.decode(errors='replace').strip(),flush=True)
+                            if process.poll() is not None:break
+                            if time.monotonic()>=deadline:raise subprocess.TimeoutExpired(command,limit)
+                            time.sleep(.25)
+                else:
+                    process.wait(timeout=limit)
                 if process.returncode:
                     row['errorCode'] = 'GENERATION_FAILED'
                 elif not all((work/name).is_file() for name in ('capture.json','worker.json')):

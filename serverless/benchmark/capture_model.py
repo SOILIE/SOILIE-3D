@@ -131,16 +131,35 @@ def main():
     model = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(model)
     original_overlap, original_finalize = model.adjust_overlapping_objects, model.place_room_entrance
+    diagnostic = os.environ.get('SOILIE_NATIVE_STAGE_DIAGNOSTIC') == '1'
+    def marker(stage):
+        if diagnostic:
+            import resource
+            print('SOILIE_NATIVE_STAGE ' + json.dumps({'stage':stage, 'peakRSSKiB':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}), flush=True)
+    def track(name):
+        original = getattr(model, name)
+        def wrapped(*args, **kwargs):
+            marker(name+':start')
+            result=original(*args, **kwargs)
+            marker(name+':end')
+            return result
+        setattr(model,name,wrapped)
+    if diagnostic:
+        for name in ('load_assets','transform_objects','finalize_room_placement','_solve_mesh_layout'):
+            track(name)
+    marker('blender:ready')
     stages, captured_inputs = {}, None
     observation_seconds = 0.0
     started = time.perf_counter()
 
     def observe(inputs, stage):
         nonlocal observation_seconds
+        marker('snapshot:'+stage+':start')
         before = time.perf_counter()
         stages[stage] = snapshot(inputs, stage, args.support and stage == "final",
                                  args.solid_mesh_overlap and stage == "final")
         observation_seconds += time.perf_counter()-before
+        marker('snapshot:'+stage+':end')
 
     def overlap(inputs):
         nonlocal captured_inputs
@@ -151,7 +170,9 @@ def main():
         return result
 
     def finalize(*values, **kwargs):
+        marker('entrance:start')
         result = original_finalize(*values, **kwargs)
+        marker('entrance:end')
         observe(captured_inputs, "final")
         document = {"stages": stages, "placementSeconds": time.perf_counter()-started-observation_seconds,
                     "observationSeconds": observation_seconds, "blenderVersion": bpy.app.version_string,
