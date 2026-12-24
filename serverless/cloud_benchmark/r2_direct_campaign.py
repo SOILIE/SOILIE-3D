@@ -135,7 +135,7 @@ def verify_function(p,session):
     limits=session.client('lambda').get_account_settings()['AccountLimit']
     if limits.get('UnreservedConcurrentExecutions',0)<CONCURRENCY:raise ValueError('Account concurrency headroom is too small for the bounded pool')
 
-def verify_archive(storage,archive,key):
+def verify_archive(storage,archive,key,*,original=None,request=None):
     if not archive or archive['key']!=key:raise ValueError('Expected exact full-output ZIP')
     raw=get_bytes(storage,key)
     if len(raw)!=archive['bytes'] or hashlib.sha256(raw).hexdigest()!=archive['sha256']:raise ValueError('Render archive digest differs')
@@ -147,6 +147,12 @@ def verify_archive(storage,archive,key):
         from serverless.benchmark.render_checkpoint import canonical_hash,layout_evidence
         state=json.loads(z.read('placed-scene.json'));capture=json.loads(z.read('capture.json'))
         if state['schemaVersion']!=1 or state['placementSha256']!=canonical_hash(layout_evidence(capture['stages']['final'])):raise ValueError('Checkpoint geometry binding differs')
+        if original is not None:
+            if (len(z.namelist())!=len(set(z.namelist())) or len(rows)!=len({r['file'] for r in rows})
+                    or state['placementSha256']!=canonical_hash(layout_evidence(original['stages']['final']))
+                    or json.loads(z.read('request.json'))!=request
+                    or json.loads(z.read('selection.json'))['objects']!=original['selection']):
+                raise ValueError('Checkpoint differs from selected original placement')
         for r in rows:
             h=hashlib.sha256();n=0
             with z.open(r['file']) as f:
