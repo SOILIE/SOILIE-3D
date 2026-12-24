@@ -54,7 +54,33 @@ def timed_out_rows(intents,receipts):
             rows[i["requestId"]]=(i,receipts[key])
     return rows
 
-def accepted_rows(intents,receipts):
+def is_native_geometry_refusal(r):
+    reason=r.get("modelFailure")
+    return (r.get("status")=="failed" and isinstance(reason,str)
+            and any(reason.startswith(prefix) for prefix in c.MODEL_FAILURE_PREFIXES)
+            and bool(r.get("sha256")) and bool(r.get("resultKey"))
+            and 0 < r.get("billedSeconds",0) <= 900)
+
+def retained_geometry_rows(storage,p,intents,receipts):
+    """Preserve only explicit, verified original geometry refusals, unscored."""
+    rows={};expected={t["id"]:t for t in p["requests"]}
+    for key,i in intents.items():
+        if i["planSha256"]!=PLAN:continue
+        r=receipts[key]
+        if not is_native_geometry_refusal(r):continue
+        rid=i["requestId"]
+        if rid==FAILED or rid in rows or rid not in expected or r["resultKey"]!=i["resultKey"]:
+            raise ValueError("Unexpected or repeated geometry refusal")
+        raw=c.get_bytes(storage,i["resultKey"])
+        if hashlib.sha256(raw).hexdigest()!=r["sha256"]:raise ValueError("Geometry refusal digest differs")
+        row=c.auth.validate_artifact(json.loads(raw),expected[rid],p)
+        if (row.get("functionVersion")!="8" or row.get("awsRequestId")!=r["awsRequestId"]
+            or row.get("renderCheckpoint") or c.terminal_model_failure(row)!=r["modelFailure"]):
+            raise ValueError("Geometry refusal does not reconcile with original result")
+        rows[rid]=(i,r)
+    return rows
+
+def accepted_rows(intents,receipts,geometry=()):
     rows={};failed_key=c.PREFIX+"/ledger/"+PLAN+"/"+FAILED
     failure=receipts.get(failed_key,{})
     if (failure.get("status"),failure.get("attemptId"),failure.get("awsRequestId"),failure.get("error"))!=("failed",FAILED_ATTEMPT,FAILED_AWS,"Lambda function error"):
@@ -63,7 +89,7 @@ def accepted_rows(intents,receipts):
         if i["planSha256"]!=PLAN:continue
         r=receipts[key]
         if key==failed_key:continue
-        if is_native_timeout(r) and i["requestId"]!=FAILED:continue
+        if (is_native_timeout(r) and i["requestId"]!=FAILED) or (is_native_geometry_refusal(r) and i["requestId"] in geometry):continue
         if r.get("status")!="complete":raise ValueError("A different or subsequent failure requires exact separate reconciliation")
         if i["requestId"] in rows:raise ValueError("Duplicate completed frozen request")
         if i["requestId"]==FAILED and key!=failed_key+RETRY_SUFFIX:raise ValueError("Unrecognized observer retry identity")
@@ -132,9 +158,9 @@ def run(storage):
     if session.client("sts").get_caller_identity()["Account"]!=c.ACCOUNT:raise ValueError("Wrong HMS account")
     p=effective_plan(storage,session);cfg=p["configuration"];lock=c.PREFIX+"/controller-lock.json";owner={"owner":uuid.uuid4().hex,"planSha256":PLAN,"observerRecovery":REVISION_KEY,"startedAt":c.now()};c.immutable_json(storage,lock,owner)
     try:
-        intents,receipts=read_ledger(storage);prior=accepted_rows(intents,receipts);timeouts=timed_out_rows(intents,receipts);spent=sum(r["costUSD"] for r in receipts.values());tasks=[t for t in p["requests"] if t["id"] not in prior and t["id"] not in timeouts];reserved=c.auth.invocation_cost(915,cfg["rateCard"],cfg["memoryMB"],cfg["ephemeralMB"])
-        if set(prior)&set(timeouts) or (set(prior)|set(timeouts))-{t["id"] for t in p["requests"]}:raise ValueError("Unexpected completed request")
-        print(json.dumps({"recoveredOriginalComplete":len(prior),"remaining":len(tasks),"retainedTimeouts":len(timeouts),"totalPaidUSD":spent,"modelSource":cfg["runtimeSnapshot"]["sourceCommit"],"observerVersion":8}),flush=True)
+        intents,receipts=read_ledger(storage);geometry=retained_geometry_rows(storage,p,intents,receipts);prior=accepted_rows(intents,receipts,geometry);timeouts=timed_out_rows(intents,receipts);pending=set(timeouts)|set(geometry);spent=sum(r["costUSD"] for r in receipts.values());tasks=[t for t in p["requests"] if t["id"] not in prior and t["id"] not in pending];reserved=c.auth.invocation_cost(915,cfg["rateCard"],cfg["memoryMB"],cfg["ephemeralMB"])
+        if set(prior)&pending or set(timeouts)&set(geometry) or (set(prior)|pending)-{t["id"] for t in p["requests"]}:raise ValueError("Unexpected completed request")
+        print(json.dumps({"recoveredOriginalComplete":len(prior),"remaining":len(tasks),"retainedTimeouts":len(timeouts),"retainedGeometryRefusals":len(geometry),"totalPaidUSD":spent,"modelSource":cfg["runtimeSnapshot"]["sourceCommit"],"observerVersion":8}),flush=True)
         lambda_client=session.client("lambda",config=Config(read_timeout=930,connect_timeout=15,retries={"total_max_attempts":1},max_pool_connections=c.CONCURRENCY));logs=session.client("logs")
         def invoke(task):
             key=c.PREFIX+"/ledger/"+PLAN+"/"+task["id"]+(RETRY_SUFFIX if task["id"]==FAILED else "");attempt=uuid.uuid4().hex;req=task["request"];result=c.PREFIX+"/attempts/"+PLAN+"/soilie-"+req["roomType"]+"-"+str(req["seed"])+"/"+attempt+".json";intent={"attemptId":attempt,"requestId":task["id"],"request":req,"planSha256":PLAN,"resultKey":result,"reservedUSD":reserved,"createdAt":c.now(),"observerRecovery":REVISION_KEY};c.immutable_json(storage,key+"/intent.json",intent)
@@ -160,14 +186,14 @@ def run(storage):
                 for f in done:
                     t=active.pop(f)
                     try:
-                        r=f.result();spent+=r["costUSD"];completed+=int(r["status"]=="complete");stopping|=r["status"]!="complete" and not is_native_timeout(r)
-                        print(json.dumps({"requestId":t["id"],"status":r["status"],"terminalFailure":r.get("terminalFailure"),"complete":completed,"target":len(p["requests"]),"totalPaidUSD":spent}),flush=True)
+                        r=f.result();spent+=r["costUSD"];completed+=int(r["status"]=="complete");stopping|=r["status"]!="complete" and not is_native_timeout(r) and not is_native_geometry_refusal(r)
+                        print(json.dumps({"requestId":t["id"],"status":r["status"],"terminalFailure":r.get("terminalFailure"),"modelFailure":r.get("modelFailure"),"complete":completed,"target":len(p["requests"]),"totalPaidUSD":spent}),flush=True)
                     except Exception as e:stopping=True;print(json.dumps({"requestId":t["id"],"status":"uncertain","errorType":type(e).__name__}),flush=True)
         if stopping or tasks:raise RuntimeError("Campaign stopped; original evidence retained, no silent retry")
-        a,b=read_ledger(storage);rows=accepted_rows(a,b);timeouts=timed_out_rows(a,b)
-        if set(rows)&set(timeouts) or set(rows)|set(timeouts)!={t["id"] for t in p["requests"]}:raise RuntimeError("Frozen allocation incomplete")
-        print(json.dumps({"complete":len(rows),"target":len(p["requests"]),"pendingNativeTimeouts":sorted(timeouts),"totalPaidUSD":spent}),flush=True)
-        if timeouts:raise RuntimeError("Original timed-out rooms retained and still require completion; no substitute seed")
+        a,b=read_ledger(storage);geometry=retained_geometry_rows(storage,p,a,b);rows=accepted_rows(a,b,geometry);timeouts=timed_out_rows(a,b);pending=set(timeouts)|set(geometry)
+        if set(rows)&pending or set(timeouts)&set(geometry) or set(rows)|pending!={t["id"] for t in p["requests"]}:raise RuntimeError("Frozen allocation incomplete")
+        print(json.dumps({"complete":len(rows),"target":len(p["requests"]),"pendingNativeTimeouts":sorted(timeouts),"pendingGeometryRefusals":sorted(geometry),"totalPaidUSD":spent}),flush=True)
+        if pending:raise RuntimeError("Original failed rooms retained and still require completion; no substitute seed")
     finally:
         if json.loads(c.get_bytes(storage,lock))==owner:storage.delete_object(Bucket=c.R2_BUCKET,Key=lock)
         else:raise RuntimeError("Controller lock not owned")
