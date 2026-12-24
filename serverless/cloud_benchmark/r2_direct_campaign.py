@@ -153,6 +153,27 @@ def verify_archive(storage,archive,key):
                 for chunk in iter(lambda:f.read(1024*1024),b''):h.update(chunk);n+=len(chunk)
             if h.hexdigest()!=r['sha256'] or n!=r['bytes']:raise ValueError('Render component differs')
 
+MODEL_FAILURE_PREFIXES = (
+    'Final instance-facing constraint not satisfied:',
+    'Undefined final instance-facing bearing:',
+    'Mesh-facing solver repeated a geometric state:',
+    'Mesh-facing solver exhausted its finite correction budget',
+    'No verified mesh-clear placement for ',
+    'No supporting surface beneath ',
+)
+
+
+def terminal_model_failure(row):
+    """Only an explicit native geometry refusal may finish the pilot cohort.
+
+    Infrastructure, memory, watchdog, missing evidence and unknown errors
+    still halt immediately. A geometry refusal is NEVER counted complete.
+    """
+    if row.get('status')!='failed' or row.get('errorCode')!='GENERATION_FAILED':return None
+    lines=[line.removeprefix('RuntimeError: ') for line in row.get('errorTrace','').splitlines() if line.startswith('RuntimeError: ')]
+    return lines[-1] if lines and any(lines[-1].startswith(p) for p in MODEL_FAILURE_PREFIXES) else None
+
+
 def invoke(storage,lambda_client,p,task,intent,ledger_key):
     req={k:task['request'][k] for k in ('seed','roomType','objectCount')}; event={**req,'upload':presign(storage,intent['resultKey'],req)}
     if task.get('qualificationMode'):event['qualificationMode']=task['qualificationMode']
@@ -188,6 +209,7 @@ def invoke(storage,lambda_client,p,task,intent,ledger_key):
             elif archive is not None:raise ValueError('Unexpected ineligible review archive')
         elif row.get('renderCheckpoint'):raise ValueError('Unplanned full archive')
         receipt.update(status=row['status'],sha256=sha,resultKey=intent['resultKey'],generationSeconds=row.get('generationSeconds'))
+        if failure:=terminal_model_failure(row):receipt['modelFailure']=failure
     immutable_json(storage,ledger_key+'/receipt.json',receipt);return receipt
 
 def run(args,storage):
@@ -198,7 +220,8 @@ def run(args,storage):
         intents,receipts=ledger(storage)
         if any(key not in receipts for key in intents):raise ValueError('Uncertain earlier paid invocation: reconcile its exact R2 identity before more dispatch')
         prior=settled(storage,p); tasks=[t for t in p['requests'] if t['id'] not in prior];spent=sum(receipts[k]['costUSD'] for k in intents);reserved=auth.invocation_cost(915,cfg['rateCard'],cfg['memoryMB'],cfg['ephemeralMB']);lambda_client=session.client('lambda',config=Config(read_timeout=930,connect_timeout=15,retries={'total_max_attempts':1},max_pool_connections=CONCURRENCY))
-        active={};stopping=False;dispatched=0
+        active={};stopping=False;dispatched=0;model_failures=[];completed_now=0
+        continue_model_failures=p['phase']=='pilot' and getattr(args,'continue_model_failures',False)
         def stop(*_):
             nonlocal stopping
             stopping=True
@@ -211,8 +234,16 @@ def run(args,storage):
                 done,_=wait(active,timeout=2,return_when=FIRST_COMPLETED)
                 for future in done:
                     task=active.pop(future)
-                    try:r=future.result();spent+=r['costUSD'];stopping|=r['status']!='complete';print(json.dumps({'requestId':task['id'],'status':r['status'],'billedSeconds':r['billedSeconds'],'totalCostUSD':spent}),flush=True)
+                    try:
+                        r=future.result();spent+=r['costUSD']
+                        if r['status']=='complete':completed_now+=1
+                        elif continue_model_failures and r.get('modelFailure'):model_failures.append({'requestId':task['id'],'reason':r['modelFailure']})
+                        else:stopping=True
+                        print(json.dumps({'requestId':task['id'],'status':r['status'],'modelFailure':r.get('modelFailure'),'billedSeconds':r['billedSeconds'],'totalCostUSD':spent}),flush=True)
                     except Exception as error:stopping=True;print(json.dumps({'requestId':task['id'],'status':'uncertain','errorType':type(error).__name__}),flush=True)
+        if not stopping and model_failures:
+            print(json.dumps({'complete':len(prior)+completed_now,'target':len(p['requests']),'modelFailures':model_failures,'totalCostUSD':spent,'dispatched':dispatched}),flush=True)
+            raise RuntimeError('Pilot contains original geometry refusals; retain all receipts and do not dispatch authoritative')
         if not stopping:
             rows=settled(storage,p);print(json.dumps({'complete':len(rows),'target':len(p['requests']),'totalCostUSD':spent,'dispatched':dispatched}),flush=True)
         else:raise RuntimeError('Direct campaign stopped at exact failed or uncertain receipt; no silent retry')
@@ -223,7 +254,7 @@ def run(args,storage):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--credential-file',required=True);sub=parser.add_subparsers(dest='command',required=True);a=sub.add_parser('prepare');a.add_argument('--phase',choices=(*QUALIFICATION_PHASES,'pilot','authoritative'),required=True)
     for flag in ('function','image','provenance','source-audit','rates'):a.add_argument('--'+flag,required=True)
-    a.add_argument('--memory-mb',type=int,choices=(3008,4096),default=4096);a.add_argument('--parent-plan');a.add_argument('--render-plan');b=sub.add_parser('run');b.add_argument('--plan-sha',required=True);b.add_argument('--max-new-calls',type=int,default=0);b.add_argument('--stop-file');args=parser.parse_args();storage=r2_client(args.credential_file)
+    a.add_argument('--memory-mb',type=int,choices=(3008,4096),default=4096);a.add_argument('--parent-plan');a.add_argument('--render-plan');b=sub.add_parser('run');b.add_argument('--plan-sha',required=True);b.add_argument('--max-new-calls',type=int,default=0);b.add_argument('--stop-file');b.add_argument('--continue-model-failures',action='store_true');args=parser.parse_args();storage=r2_client(args.credential_file)
     if args.command=='prepare':prepare(args,storage)
     else:run(args,storage)
 
