@@ -209,6 +209,8 @@ def invoke(storage,lambda_client,p,task,intent,ledger_key):
             elif archive is not None:raise ValueError('Unexpected ineligible review archive')
         elif row.get('renderCheckpoint'):raise ValueError('Unplanned full archive')
         receipt.update(status=row['status'],sha256=sha,resultKey=intent['resultKey'],generationSeconds=row.get('generationSeconds'))
+        if row['status']=='failed' and row.get('errorCode')=='TIMEOUT':
+            receipt.update(errorCode='TIMEOUT',terminalFailure='native-placement-timeout')
         if failure:=terminal_model_failure(row):receipt['modelFailure']=failure
     immutable_json(storage,ledger_key+'/receipt.json',receipt);return receipt
 

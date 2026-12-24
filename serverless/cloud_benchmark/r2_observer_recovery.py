@@ -40,6 +40,20 @@ def read_ledger(storage):
         if r["attemptId"]!=intents[key]["attemptId"] or r["planSha256"]!=intents[key]["planSha256"]:raise ValueError("Receipt/intent identity mismatch")
     return intents,receipts
 
+def is_native_timeout(r):
+    return (r.get("status")=="failed" and r.get("errorCode")=="TIMEOUT"
+            and r.get("terminalFailure")=="native-placement-timeout"
+            and bool(r.get("sha256")) and bool(r.get("resultKey"))
+            and 850 <= r.get("billedSeconds",0) <= 900)
+
+def timed_out_rows(intents,receipts):
+    rows={}
+    for key,i in intents.items():
+        if i["planSha256"]==PLAN and is_native_timeout(receipts[key]):
+            if i["requestId"]==FAILED or i["requestId"] in rows:raise ValueError("Unexpected or repeated timeout")
+            rows[i["requestId"]]=(i,receipts[key])
+    return rows
+
 def accepted_rows(intents,receipts):
     rows={};failed_key=c.PREFIX+"/ledger/"+PLAN+"/"+FAILED
     failure=receipts.get(failed_key,{})
@@ -49,6 +63,7 @@ def accepted_rows(intents,receipts):
         if i["planSha256"]!=PLAN:continue
         r=receipts[key]
         if key==failed_key:continue
+        if is_native_timeout(r) and i["requestId"]!=FAILED:continue
         if r.get("status")!="complete":raise ValueError("A different or subsequent failure requires exact separate reconciliation")
         if i["requestId"] in rows:raise ValueError("Duplicate completed frozen request")
         if i["requestId"]==FAILED and key!=failed_key+RETRY_SUFFIX:raise ValueError("Unrecognized observer retry identity")
@@ -76,7 +91,7 @@ def reconcile_completed(storage,logs,p,task,intent,key):
     for attempt in range(6):
         try:
             raw=c.get_bytes(storage,intent["resultKey"]);row=c.auth.validate_artifact(json.loads(raw),task,p)
-            if row["status"]!="complete" or row.get("functionVersion")!="8":raise ValueError("Original result not a successful exact version")
+            if row.get("functionVersion")!="8" or (row["status"]!="complete" and row.get("errorCode")!="TIMEOUT"):raise ValueError("Original result not a supported terminal exact version")
             aws=row["awsRequestId"]
             if not re.fullmatch(r"[\da-fA-F-]{36}",aws):raise ValueError("Invalid invocation ID")
             created=datetime.fromisoformat(intent["createdAt"])
@@ -88,9 +103,12 @@ def reconcile_completed(storage,logs,p,task,intent,key):
             if len(observed)!=1 or observed[0].get("awsRequestId")!=aws or observed[0].get("request")!=expected:raise ValueError("Original AWS request differs")
             billed=re.search(r"Billed Duration:\s*([\d.]+) ms",reports[0]); assert billed
             seconds=float(billed[1])/1000;cfg=p["configuration"]
-            receipt={"planSha256":PLAN,"attemptId":intent["attemptId"],"awsRequestId":aws,"billedSeconds":seconds,"costUSD":c.auth.invocation_cost(seconds,cfg["rateCard"],cfg["memoryMB"],cfg["ephemeralMB"]),"finishedAt":datetime.fromtimestamp(max(e["timestamp"] for e in events)/1000,UTC).isoformat(),"status":"complete","sha256":hashlib.sha256(raw).hexdigest(),"resultKey":intent["resultKey"],"generationSeconds":row.get("generationSeconds"),"reconciledFrom":"Original CloudWatch and private R2 after client read timeout"}
+            receipt={"planSha256":PLAN,"attemptId":intent["attemptId"],"awsRequestId":aws,"billedSeconds":seconds,"costUSD":c.auth.invocation_cost(seconds,cfg["rateCard"],cfg["memoryMB"],cfg["ephemeralMB"]),"finishedAt":datetime.fromtimestamp(max(e["timestamp"] for e in events)/1000,UTC).isoformat(),"status":row["status"],"sha256":hashlib.sha256(raw).hexdigest(),"resultKey":intent["resultKey"],"generationSeconds":row.get("generationSeconds"),"reconciledFrom":"Original CloudWatch and private R2 after client read timeout"}
             candidate=p["renderCandidates"].get(task["id"])
-            if candidate:
+            if row["status"]=="failed":
+                receipt.update(errorCode="TIMEOUT",terminalFailure="native-placement-timeout")
+                if not is_native_timeout(receipt) or row.get("renderCheckpoint"):raise ValueError("Failed result is not a genuine bounded native timeout")
+            elif candidate:
                 expected=eligible(row["stages"]["final"],candidate["criteria"])
                 if row["selection"]!=candidate["expectedInventory"] or not decisions_equivalent(row["reviewRenderDecision"],expected):raise ValueError("Candidate evidence differs")
                 if expected["eligible"]:
@@ -108,9 +126,9 @@ def run(storage):
     if session.client("sts").get_caller_identity()["Account"]!=c.ACCOUNT:raise ValueError("Wrong HMS account")
     p=effective_plan(storage,session);cfg=p["configuration"];lock=c.PREFIX+"/controller-lock.json";owner={"owner":uuid.uuid4().hex,"planSha256":PLAN,"observerRecovery":REVISION_KEY,"startedAt":c.now()};c.immutable_json(storage,lock,owner)
     try:
-        intents,receipts=read_ledger(storage);prior=accepted_rows(intents,receipts);spent=sum(r["costUSD"] for r in receipts.values());tasks=[t for t in p["requests"] if t["id"] not in prior];reserved=c.auth.invocation_cost(915,cfg["rateCard"],cfg["memoryMB"],cfg["ephemeralMB"])
-        if set(prior)-{t["id"] for t in p["requests"]}:raise ValueError("Unexpected completed request")
-        print(json.dumps({"recoveredOriginalComplete":len(prior),"remaining":len(tasks),"totalPaidUSD":spent,"modelSource":cfg["runtimeSnapshot"]["sourceCommit"],"observerVersion":8}),flush=True)
+        intents,receipts=read_ledger(storage);prior=accepted_rows(intents,receipts);timeouts=timed_out_rows(intents,receipts);spent=sum(r["costUSD"] for r in receipts.values());tasks=[t for t in p["requests"] if t["id"] not in prior and t["id"] not in timeouts];reserved=c.auth.invocation_cost(915,cfg["rateCard"],cfg["memoryMB"],cfg["ephemeralMB"])
+        if set(prior)&set(timeouts) or (set(prior)|set(timeouts))-{t["id"] for t in p["requests"]}:raise ValueError("Unexpected completed request")
+        print(json.dumps({"recoveredOriginalComplete":len(prior),"remaining":len(tasks),"retainedTimeouts":len(timeouts),"totalPaidUSD":spent,"modelSource":cfg["runtimeSnapshot"]["sourceCommit"],"observerVersion":8}),flush=True)
         lambda_client=session.client("lambda",config=Config(read_timeout=930,connect_timeout=15,retries={"total_max_attempts":1},max_pool_connections=c.CONCURRENCY));logs=session.client("logs")
         def invoke(task):
             key=c.PREFIX+"/ledger/"+PLAN+"/"+task["id"]+(RETRY_SUFFIX if task["id"]==FAILED else "");attempt=uuid.uuid4().hex;req=task["request"];result=c.PREFIX+"/attempts/"+PLAN+"/soilie-"+req["roomType"]+"-"+str(req["seed"])+"/"+attempt+".json";intent={"attemptId":attempt,"requestId":task["id"],"request":req,"planSha256":PLAN,"resultKey":result,"reservedUSD":reserved,"createdAt":c.now(),"observerRecovery":REVISION_KEY};c.immutable_json(storage,key+"/intent.json",intent)
@@ -136,13 +154,14 @@ def run(storage):
                 for f in done:
                     t=active.pop(f)
                     try:
-                        r=f.result();spent+=r["costUSD"];completed+=int(r["status"]=="complete");stopping|=r["status"]!="complete"
-                        print(json.dumps({"requestId":t["id"],"status":r["status"],"complete":completed,"target":len(p["requests"]),"totalPaidUSD":spent}),flush=True)
+                        r=f.result();spent+=r["costUSD"];completed+=int(r["status"]=="complete");stopping|=r["status"]!="complete" and not is_native_timeout(r)
+                        print(json.dumps({"requestId":t["id"],"status":r["status"],"terminalFailure":r.get("terminalFailure"),"complete":completed,"target":len(p["requests"]),"totalPaidUSD":spent}),flush=True)
                     except Exception as e:stopping=True;print(json.dumps({"requestId":t["id"],"status":"uncertain","errorType":type(e).__name__}),flush=True)
         if stopping or tasks:raise RuntimeError("Campaign stopped; original evidence retained, no silent retry")
-        a,b=read_ledger(storage);rows=accepted_rows(a,b)
-        if set(rows)!={t["id"] for t in p["requests"]}:raise RuntimeError("Frozen allocation incomplete")
-        print(json.dumps({"complete":len(rows),"target":len(p["requests"]),"totalPaidUSD":spent}),flush=True)
+        a,b=read_ledger(storage);rows=accepted_rows(a,b);timeouts=timed_out_rows(a,b)
+        if set(rows)&set(timeouts) or set(rows)|set(timeouts)!={t["id"] for t in p["requests"]}:raise RuntimeError("Frozen allocation incomplete")
+        print(json.dumps({"complete":len(rows),"target":len(p["requests"]),"pendingNativeTimeouts":sorted(timeouts),"totalPaidUSD":spent}),flush=True)
+        if timeouts:raise RuntimeError("Original timed-out rooms retained and still require completion; no substitute seed")
     finally:
         if json.loads(c.get_bytes(storage,lock))==owner:storage.delete_object(Bucket=c.R2_BUCKET,Key=lock)
         else:raise RuntimeError("Controller lock not owned")
