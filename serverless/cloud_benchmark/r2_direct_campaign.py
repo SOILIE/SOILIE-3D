@@ -21,14 +21,21 @@ INFRA_RESERVE=1.0
 CONCURRENCY=6
 REGION='ca-central-1'
 ACCOUNT='584920243246'
+QUALIFICATION_PHASES=('qualification','qualification-memory')
 
 def now():return datetime.now(UTC).isoformat()
 
 def tasks_for(phase):
-    if phase=='qualification':
-        return [{'id':room+'-'+mode,'platform':'lambda','qualificationMode':mode,
-                 'request':{'mode':'room_type','roomType':room,'objectCount':4,'seed':900100001+i,'allowDuplicates':True,'sameObjectsAcrossScenes':True}}
-                for i,room in enumerate(auth.ROOMS) for mode in ('observer-layout','observer-checkpoint')]
+    if phase in QUALIFICATION_PHASES:
+        original=[{'id':room+'-'+mode,'platform':'lambda','qualificationMode':mode,
+                   'request':{'mode':'room_type','roomType':room,'objectCount':4,'seed':900100001+i,'allowDuplicates':True,'sameObjectsAcrossScenes':True}}
+                  for i,room in enumerate(auth.ROOMS) for mode in ('observer-layout','observer-checkpoint')]
+        if phase=='qualification-memory':
+            prior=next(r for r in tasks_for('pilot') if r['id']=='lambda-living_room-0014')
+            if prior['request']['seed']!=1000058823 or prior['request']['objectCount']!=5:
+                raise ValueError('Exact failed pilot case changed')
+            return [{**prior,'id':'living_room-memory-regression','qualificationMode':'observer-layout'},*original]
+        return original
     if phase not in ('pilot','authoritative'):raise ValueError('Invalid direct phase')
     return [r for r in auth.allocation(8,phase,auth.PLATFORMS) if r['platform']=='lambda']
 
@@ -39,7 +46,7 @@ def plan_key(sha):
 def load_plan(storage,sha):
     p=json.loads(get_bytes(storage,plan_key(sha)));body={k:v for k,v in p.items() if k!='planSha256'}
     if p.get('version')!=VERSION or p.get('planSha256')!=sha or auth.digest(body)!=sha or p['requests']!=tasks_for(p['phase']):raise ValueError('Frozen direct plan changed')
-    if p['phase']!='qualification' and p['mixedAllocationSha256']!=auth.digest(auth.allocation(8,p['phase'],auth.PLATFORMS)):raise ValueError('Mixed allocation differs')
+    if p['phase'] not in QUALIFICATION_PHASES and p['mixedAllocationSha256']!=auth.digest(auth.allocation(8,p['phase'],auth.PLATFORMS)):raise ValueError('Mixed allocation differs')
     if p['configuration']['bucket']!=R2_BUCKET or p['configuration']['r2Host']!=R2_HOST or p['configuration']['budgetUSD']!=BUDGET or p['configuration']['lambdaConcurrency']!=CONCURRENCY:raise ValueError('Frozen storage, quota or budget differs')
     return p
 
@@ -77,7 +84,7 @@ def verified_rows(storage,plan):
         yield expected[key],value
 
 def verify_qualification(storage,plan):
-    if plan['phase']!='qualification':raise ValueError('Wrong qualification phase')
+    if plan['phase'] not in QUALIFICATION_PHASES:raise ValueError('Wrong qualification phase')
     rows={r['id']:v for r,v in verified_rows(storage,plan)}
     for room in auth.ROOMS:
         checkpoint=rows[room+'-observer-checkpoint']
@@ -92,7 +99,7 @@ def prepare(args,storage):
     base,version=auth.versioned_function(args.function)
     config={'function':args.function,'image':args.image,'region':REGION,'profile':'hms','bucket':R2_BUCKET,'r2Host':R2_HOST,'budgetUSD':BUDGET,'infrastructureReserveUSD':INFRA_RESERVE,'lambdaConcurrency':CONCURRENCY,'memoryMB':args.memory_mb,'ephemeralMB':1024,'rateCard':auth.validate_rates(json.loads(Path(args.rates).read_bytes()),REGION),'objectCountDefinition':auth.OBJECT_COUNT_DEFINITION,'objectCountPolicy':auth.OBJECT_COUNT_POLICY,'runtimeSnapshot':{'sourceCommit':provenance['baselineCommit'],'version':provenance['version'],'files':{k:v['sha256'] for k,v in provenance['files'].items()},'provenanceSha256':psha}}
     phase=args.phase;parent=None
-    if phase!='qualification':
+    if phase not in QUALIFICATION_PHASES:
         parent=load_plan(storage,args.parent_plan)
         if parent['configuration']!=config:raise ValueError('Parent configuration differs')
         if phase=='pilot':verify_qualification(storage,parent)
@@ -102,7 +109,7 @@ def prepare(args,storage):
             verify_qualification(storage,load_plan(storage,parent['parentPlanSha256']))
     elif args.parent_plan:raise ValueError('Qualification does not inherit a prior cohort')
     body={'version':VERSION,'phase':phase,'configuration':config,'requests':tasks_for(phase),'parentPlanSha256':parent['planSha256'] if parent else None,'sourceAuditSha256':auth.digest(audit),'crossPlatformParity':'pending local quiet-window runs','releaseEligible':False}
-    if phase!='qualification':body['mixedAllocationSha256']=auth.digest(auth.allocation(8,phase,auth.PLATFORMS))
+    if phase not in QUALIFICATION_PHASES:body['mixedAllocationSha256']=auth.digest(auth.allocation(8,phase,auth.PLATFORMS))
     if phase=='authoritative':
         from serverless.benchmark.review_render_candidates import POLICY,validate
         if not args.render_plan:raise ValueError('Authoritative campaign requires frozen review render shortlist')
@@ -209,7 +216,7 @@ def run(args,storage):
         else:raise RuntimeError('Cloud controller lock changed; do not delete another owner lock')
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--credential-file',required=True);sub=parser.add_subparsers(dest='command',required=True);a=sub.add_parser('prepare');a.add_argument('--phase',choices=('qualification','pilot','authoritative'),required=True)
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--credential-file',required=True);sub=parser.add_subparsers(dest='command',required=True);a=sub.add_parser('prepare');a.add_argument('--phase',choices=(*QUALIFICATION_PHASES,'pilot','authoritative'),required=True)
     for flag in ('function','image','provenance','source-audit','rates'):a.add_argument('--'+flag,required=True)
     a.add_argument('--memory-mb',type=int,choices=(3008,4096),default=4096);a.add_argument('--parent-plan');a.add_argument('--render-plan');b=sub.add_parser('run');b.add_argument('--plan-sha',required=True);b.add_argument('--max-new-calls',type=int,default=0);b.add_argument('--stop-file');args=parser.parse_args();storage=r2_client(args.credential_file)
     if args.command=='prepare':prepare(args,storage)
