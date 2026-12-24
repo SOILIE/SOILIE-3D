@@ -1,9 +1,9 @@
 from collections import Counter
 import math
-from serverless.benchmark.review_annotations import presentation_label
+from serverless.benchmark.review_inventory_roles import SEMANTIC_FAMILIES
 from serverless.benchmark.support_policy import ARCHITECTURE
 
-POLICY = "review-candidate-inventory-density-v1"
+POLICY = "review-candidate-broad-role-density-v2"
 MAX_DIFFERENCE = .25
 
 def signature(objects, aliases):
@@ -12,8 +12,8 @@ def signature(objects, aliases):
         label = item["label"]
         if item.get("kind", "furniture") != "furniture" or label.lower().replace(" ", "_").split(".")[0] in ARCHITECTURE:
             continue
-        label = presentation_label(label)
-        labels.append(aliases.get(label, label))
+        label = label.lower().replace("_"," ").strip()
+        labels.append(SEMANTIC_FAMILIES.get(label,label))
     return Counter(labels)
 
 def polygon_area(points):
@@ -47,7 +47,7 @@ def density(scene):
 def validate(criteria):
     if set(criteria)!={"policy","aliases","roomType","targets"} or criteria["policy"]!=POLICY or criteria["roomType"] not in ("bedroom","living_room"):
         raise ValueError("Invalid frozen review candidate criteria")
-    if criteria["aliases"] not in ({},{"nightstand":"side table"}):raise ValueError("Unexpected matching aliases")
+    if criteria["aliases"]!={}:raise ValueError("Use the frozen broad-role aliases only")
     targets=criteria["targets"]
     if not isinstance(targets,list) or not targets or len(targets)>480:raise ValueError("Expected finite frozen target bank")
     ids=set()
@@ -58,6 +58,12 @@ def validate(criteria):
         if not isinstance(row["density"],(int,float)) or not math.isfinite(row["density"]) or row["density"]<0:raise ValueError("Invalid target density")
     return criteria
 
+def compatible(own,target,anchor):
+    total=sum(own.values())
+    # The final manuscript uses one-third matched roles, not the exploratory
+    # one-substitution or two-thirds pilot calipers.
+    return total>0 and total==sum(target.values()) and own[anchor]==target[anchor] and 3*sum((own & target).values())>=total
+
 def eligible(scene,criteria):
     criteria=validate(criteria)
     own=signature(scene["objects"],criteria["aliases"])
@@ -67,6 +73,6 @@ def eligible(scene,criteria):
     for r in criteria["targets"]:
         target=Counter(r["inventory"])
         delta=sum((own-target).values())
-        if sum(own.values())==sum(target.values()) and own[anchor]==target[anchor] and delta<=1 and abs(d-r["density"])<=MAX_DIFFERENCE:
+        if compatible(own,target,anchor) and abs(d-r["density"])<=MAX_DIFFERENCE:
             matches.append({"id":r["id"],"model":r["model"],"substitutions":delta,"densityDifference":abs(d-r["density"])})
     return {"eligible":bool(matches),"density":d,"matches":matches}

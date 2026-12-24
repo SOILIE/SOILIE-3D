@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
-from serverless.benchmark.review_render_candidates import POLICY,signature,density,validate
+from serverless.benchmark.review_render_candidates import POLICY,signature,density,validate,compatible
 from serverless.cloud_benchmark.authoritative import allocation,digest
 
 def metadata_selector(runtime):
@@ -55,8 +55,8 @@ def build(tasks,scenes,select,aliases,alternates=3):
         anchor={"bedroom":"bed","living_room":"sofa"}[req["roomType"]]
         for t in targets[req["roomType"]]:
             other=Counter(t["inventory"]); n=sum((own-other).values())
-            if sum(own.values())==sum(other.values()) and own[anchor]==other[anchor] and n<=1:
-                rank=hashlib.sha256(("review-render-v1:"+t["id"]+":"+task["id"]).encode()).hexdigest()
+            if compatible(own,other,anchor):
+                rank=hashlib.sha256(("review-render-v2:"+t["id"]+":"+task["id"]).encode()).hexdigest()
                 ranked[(task["platform"],t["id"])].append((n,rank,task["id"],t))
     chosen=defaultdict(list)
     for matches in ranked.values():
@@ -67,12 +67,12 @@ def build(tasks,scenes,select,aliases,alternates=3):
     return candidates
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--baseline-bank",required=True);p.add_argument("--baseline-sha256",required=True);p.add_argument("--runtime",type=Path,required=True);p.add_argument("--side-table-equivalence",action="store_true");p.add_argument("--output",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--baseline-bank",required=True);p.add_argument("--baseline-sha256",required=True);p.add_argument("--runtime",type=Path,required=True);p.add_argument("--output",required=True);a=p.parse_args()
     raw=Path(a.baseline_bank).read_bytes()
     if hashlib.sha256(raw).hexdigest()!=a.baseline_sha256:raise ValueError("Frozen baseline bank digest differs")
     scenes=json.loads(raw)["scenes"];scenes=[s for s in scenes if s["model"] in ("layoutgpt","infinigen_controlled")]
     tasks=allocation()
-    candidates=build(tasks,scenes,metadata_selector(a.runtime),{"nightstand":"side table"} if a.side_table_equivalence else {})
+    candidates=build(tasks,scenes,metadata_selector(a.runtime),{})
     doc={"policy":POLICY,"baselineSha256":a.baseline_sha256,"mixedAllocationSha256":digest(tasks),"candidates":candidates}
     Path(a.output).write_text(json.dumps(doc,sort_keys=True,separators=(",",":")),encoding="utf-8")
     print(json.dumps({"candidatesByPlatform":dict(Counter(t["platform"] for t in tasks if t["id"] in candidates)),"planSha256":digest(doc)}))

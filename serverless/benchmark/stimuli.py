@@ -25,24 +25,7 @@ PALETTE = ("#a3cff5", "#edbe96", "#bdb1eb", "#9fcbb0", "#edd590", "#b9c6d7")
 # The two releases use different labels for the same broad furniture role.
 # These families are used only to control a comparison confound; they do not
 # rename model output or score whether a placement is good.
-SEMANTIC_FAMILIES = {
-    "double bed": "bed", "single bed": "bed", "kids bed": "bed",
-    "night stand": "nightstand", "nightstand": "nightstand",
-    "corner side table": "nightstand", "round end table": "nightstand",
-    "sidetable desk": "nightstand",
-    "wardrobe": "storage", "closet": "storage", "cupboard": "storage",
-    "cabinet": "storage", "children cabinet": "storage", "dresser": "storage",
-    "wine cabinet": "storage", "single cabinet": "storage", "kitchen cabinet": "storage",
-    "pendant lamp": "lamp", "ceiling lamp": "lamp", "floor lamp": "lamp",
-    "dining chair": "chair", "dressing chair": "chair", "office chair": "chair",
-    "sofa chair": "chair", "armchair": "chair", "lounge chair": "chair",
-    "stool": "chair",
-    "coffee table": "table", "dining table": "table", "dressing table": "table",
-    "console table": "table",
-    "bookshelf": "shelf",
-    "t v stand": "tv stand", "tv stand": "tv stand",
-    "multi seat sofa": "sofa", "l shaped sofa": "sofa", "loveseat sofa": "sofa",
-}
+from serverless.benchmark.review_inventory_roles import SEMANTIC_FAMILIES
 MIN_SEMANTIC_SIMILARITY = 2 / 3
 MAX_DENSITY_DIFFERENCE = .25
 
