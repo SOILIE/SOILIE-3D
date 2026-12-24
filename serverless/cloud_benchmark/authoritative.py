@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 from serverless.benchmark.run_batch import run_lock, terminate_tree, verify_execution_log
 from serverless.benchmark.supervise import command as supervised
 from serverless.cloud_benchmark.checkpoint import write_json
+from serverless.cloud_benchmark import local_r2_evidence
 from serverless.cloud_benchmark.evidence_store import (
     archive_attempt, archive_configuration, load_artifact, recover_artifact_identity,
 )
@@ -271,6 +272,7 @@ def load_plan(root, verify_runtime=True):
                 or any(key in config for key in ('function', 'image', 'bucket', 'budgetRoot', 'budgetUSD', 'rateCard',
                                                 'lambdaConcurrency', 'memoryMB', 'ephemeralMB'))):
             raise ValueError('A local-only plan must defer cloud execution without stale cloud resource/cost pins')
+    local_r2_evidence.selected(plan)
     if verify_runtime and (config.get('objectCountDefinition') != OBJECT_COUNT_DEFINITION
                            or config.get('objectCountPolicy') != OBJECT_COUNT_POLICY):
         raise ValueError('Object-count semantics changed; qualify and freeze a new campaign')
@@ -283,12 +285,17 @@ def load_plan(root, verify_runtime=True):
 def prepare(args):
     platforms = selected_platforms(getattr(args, 'platforms', PLATFORMS))
     local_only = platforms == ('local',)
+    mixed_local_half = getattr(args, 'mixed_local_half', False)
+    if mixed_local_half and (not local_only or args.phase != 'authoritative' or args.max_count != 8
+                             or getattr(args, 'archive_date', None)):
+        raise ValueError('Mixed local half requires authoritative local-only 3-8 and private R2, not public S3')
     if local_only:
         if (args.phase != 'authoritative' or args.max_count != 8
                 or any(getattr(args, name, None) is not None for name in
                        ('function', 'image', 'bucket', 'rates', 'budget_root', 'pilot', 'parity'))):
             raise ValueError('Local-only authoritative 3-8 scope must omit cloud/pilot/parity inputs')
-        if not all(getattr(args, name, None) for name in ('fixtures', 'local_qualification', 'archive_date')):
+        if not all(getattr(args, name, None) for name in ('fixtures', 'local_qualification')) or (
+                not mixed_local_half and not getattr(args, 'archive_date', None)):
             raise ValueError('Local-only freeze requires current fixtures, local qualification and an output date')
     else:
         if not all(getattr(args, name, None) for name in ('function', 'image', 'bucket', 'rates', 'budget_root')):
@@ -311,7 +318,9 @@ def prepare(args):
         configuration.update(budgetRoot=str(args.budget_root.resolve()), rateCard=rates,
             function=args.function, image=args.image, bucket=args.bucket, lambdaConcurrency=16,
             memoryMB=4096, ephemeralMB=1024, budgetUSD=25.0)
-    if getattr(args, 'archive_date', None):
+    if mixed_local_half:
+        configuration['privateR2Local'] = dict(local_r2_evidence.CONFIG)
+    elif getattr(args, 'archive_date', None):
         configuration['outputArchive'] = archive_configuration(args.archive_date)
     gates = {}
     if local_only:
@@ -343,9 +352,6 @@ def prepare(args):
             raise ValueError('Local/Lambda parity must cover each supported count and room type')
         gates = {'pilotPlanSha256': pilot['planSha256'], 'paritySha256': file_digest(args.parity),
                  'fixturesSha256': passed_gate(args.fixtures, snapshot['provenanceSha256'], 'Fixtures', FIXTURE_CHECKS)}
-    mixed_local_half = getattr(args, 'mixed_local_half', False)
-    if mixed_local_half and (platforms != ('local',) or args.phase != 'authoritative' or args.max_count != 8):
-        raise ValueError('Mixed local half requires the local-only 3–8 authoritative preparation')
     body = {'schemaVersion': 1, 'phase': args.phase, 'maxObjectCount': args.max_count,
             'platforms': list(platforms), 'configuration': configuration, 'gates': gates,
             'requests': allocation(args.max_count, args.phase, platforms),
@@ -447,6 +453,9 @@ def validate_artifact(row, task, plan):
 
 def verify_attempt_evidence(root, row, plan=None, *, client=None):
     artifact = None
+    if plan is not None and local_r2_evidence.selected(plan) and row['status'] in ('complete', 'failed'):
+        if not row.get('remoteEvidence'):
+            raise ValueError('Settled local original lacks verified private R2 receipt')
     for name, sha_name in (('artifact', 'sha256'), ('receipt', 'receiptSha256'), ('log', 'logSha256'),
                           ('invocationIdentity', 'invocationIdentitySha256')):
         if row.get(name):
@@ -574,7 +583,7 @@ def next_attempt(root, plan, task, rows):
             'directory': relative.as_posix()}
 
 
-def finish_local(root, plan, attempt, returncode):
+def finish_local(root, plan, attempt, returncode, *, client=None):
     folder = root / attempt['directory']
     log = folder / 'controller.log'
     if log.exists():
@@ -586,21 +595,31 @@ def finish_local(root, plan, attempt, returncode):
     task = {'request': attempt['request']}
     if path.exists():
         attempt.update(artifact=path.relative_to(root).as_posix(), sha256=file_digest(path))
-    row = validate_artifact(load_artifact(root, attempt, plan), task, plan)
+    row = validate_artifact(load_artifact(root, attempt, plan, client=client), task, plan)
     attempt.update(status=row['status'])
     if plan.get('mixedAllocationSha256') and row['status'] == 'failed':
         from serverless.cloud_benchmark.corrected_outcomes import native_local_failure_metadata
         attempt.update(native_local_failure_metadata(row))
     if returncode and row['status'] == 'complete':
         raise ValueError('Worker exited unsuccessfully after writing completed evidence')
-    archive_attempt(root, attempt, plan)
+    archive_attempt(root, attempt, plan, client=client)
+
+
+def local_archive_client(args, plan):
+    if not plan.get('mixedAllocationSha256'):
+        return None
+    if not local_r2_evidence.selected(plan) or not getattr(args, 'r2_credential_file', None):
+        raise ValueError('Mixed local half requires the frozen private R2 archive and existing credential file before dispatch')
+    from serverless.cloud_benchmark.r2_direct_client import client
+    return client(args.r2_credential_file)
 
 
 def local_run(args, plan):
     require_platform(plan, 'local')
     config = plan['configuration']
+    storage = local_archive_client(args, plan)
     rows = attempt_rows(args.root, plan, 'local')
-    verify_completed(args.root, plan, 'local', rows)
+    verify_completed(args.root, plan, 'local', rows, client=storage)
     tasks = eligible_pending_tasks(plan, 'local', rows, getattr(args, 'eligible_request', ()), args.retry_request)
     ledger = {'schemaVersion': 1, 'planSha256': plan['planSha256'], 'attempts': rows, 'sessions': []}
     path = args.root / 'local-ledger.json'
@@ -650,7 +669,7 @@ def local_run(args, plan):
                 handle.close()
                 del active[identity]
                 try:
-                    finish_local(args.root, plan, attempt, child.returncode)
+                    finish_local(args.root, plan, attempt, child.returncode, client=storage)
                 except Exception as error:
                     attempt.update(status='unknown', error=str(error))
                 attempt['finishedAt'] = datetime.now(UTC).isoformat()
@@ -823,6 +842,7 @@ def reconcile(args, plan):
     require_platform(plan, platform_name)
     rows = (attempt_rows(args.root, plan, platform_name) if platform_name == 'local' else
             [row for row in budget_document(plan)['attempts'] if row['planSha256'] == plan['planSha256']])
+    storage = local_archive_client(args, plan) if platform_name == 'local' else None
     for attempt in rows:
         if attempt['status'] not in UNCERTAIN:
             continue
@@ -830,7 +850,7 @@ def reconcile(args, plan):
             pid = attempt.get('pid')
             if pid and process_alive(pid):
                 raise ValueError('Local worker PID still exists; establish process exit before reconciliation')
-            finish_local(args.root, plan, attempt, 0)
+            finish_local(args.root, plan, attempt, 0, client=storage)
         else:
             # recover_response can recover the original S3 body and billed log
             # tail. Never change unknown into a retryable failure by assumption.
@@ -1143,7 +1163,7 @@ def main():
     freeze_parser.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=list(PLATFORMS),
                                help='Freeze local-only or the ordered local lambda condition')
     freeze_parser.add_argument('--mixed-local-half', action='store_true',
-                               help='Freeze only the local half of the exact mixed 3–8 allocation, not separately seeded local-only requests')
+                               help='Freeze only the local half of the exact mixed 3â€“8 allocation, not separately seeded local-only requests')
     freeze_parser.add_argument('--archive-date',
                                help='Frozen public S3 output date; pilots and exact logs stay private')
     for name in ('runtime', 'provenance', 'blender', 'source-audit'):
@@ -1159,6 +1179,8 @@ def main():
         sub.add_argument('--root', type=Path, required=True)
         if command_name in ('run', 'reconcile'):
             sub.add_argument('--platform', choices=PLATFORMS, required=True)
+            sub.add_argument('--r2-credential-file', type=Path,
+                             help='Existing private research R2 credential file for mixed local half; not stored in plan')
         if command_name == 'export':
             sub.add_argument('--output', type=Path, required=True)
         if command_name in ('run', 'parity'):
@@ -1192,6 +1214,8 @@ def main():
         print(json.dumps(status, indent=2))
         return
     if args.command == 'export':
+        if plan.get('mixedAllocationSha256'):
+            raise ValueError('Use corrected private mixed-cohort reconciliation instead of legacy success-only export')
         with ExitStack() as locks:
             locks.enter_context(run_lock(args.root / 'local-controller'))
             if 'lambda' in plan_platforms(plan):

@@ -19,6 +19,7 @@ from serverless.benchmark.archive import merge_index, packed
 from serverless.benchmark.stream_archive import upload
 from serverless.benchmark.stimuli import diagram
 from serverless.cloud_benchmark.checkpoint import write_json
+from serverless.cloud_benchmark import local_r2_evidence
 from serverless.common.object_counts import (
     OBJECT_COUNT_DEFINITION, OBJECT_COUNT_POLICY, validate_selection, window_extra_count,
 )
@@ -92,6 +93,8 @@ def _private_key(plan, attempt):
 
 def load_artifact(root, attempt, plan, *, client=None):
     """Read exact original bytes locally or from their verified private receipt."""
+    if local_r2_evidence.selected(plan):
+        return local_r2_evidence.load(root, attempt, plan, client)
     path = _path(root, attempt)
     if path.exists():
         body = path.read_bytes()
@@ -125,6 +128,8 @@ def recover_artifact_identity(root, attempt, plan, path):
     expected artifact filename and frozen private namespace; never invoke again.
     The caller must still validate the recovered original worker artifact.
     """
+    if local_r2_evidence.selected(plan):
+        return local_r2_evidence.recover(root, attempt, plan, path)
     root, path = Path(root).resolve(), Path(path).resolve()
     if not path.is_relative_to(root):
         raise ValueError('Recovered attempt escaped its campaign')
@@ -239,6 +244,8 @@ def archive_attempt(root, attempt, plan, *, client=None):
     terminal artifact validator has accepted it; final aggregate results still
     require full campaign acceptance. Failed attempts are always private.
     """
+    if local_r2_evidence.selected(plan):
+        return local_r2_evidence.archive(root, attempt, plan, client)
     config = _configuration(plan)
     if config is None or not attempt.get('artifact'):
         return None

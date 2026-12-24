@@ -59,20 +59,23 @@ def native_local_failure_metadata(row):
     return {'modelFailure': reason} if reason else {}
 
 
-def iter_local_primary_outcomes(root, plan):
+def iter_local_primary_outcomes(root, plan, *, storage):
     """Read exact verified local receipts; never substitute local-only seeds."""
     from serverless.cloud_benchmark.authoritative import attempt_rows, verify_attempt_evidence
     mixed = allocation(8, 'authoritative', PLATFORMS)
     expected = [task for task in mixed if task['platform'] == 'local']
     if plan.get('mixedAllocationSha256') != digest(mixed) or plan['requests'] != expected:
         raise ValueError('Local plan is not the frozen mixed local half')
+    from serverless.cloud_benchmark.local_r2_evidence import selected
+    if storage is None or not selected(plan):
+        raise ValueError('Corrected local originals require the private mixed-cohort archive')
     receipts = attempt_rows(root, plan, 'local')
     by_id = {receipt['requestId']: receipt for receipt in receipts}
     if len(by_id) != len(receipts) or set(by_id) != {task['id'] for task in expected}:
         raise ValueError('Missing or duplicate local original attempts')
     for task in expected:
         receipt = by_id[task['id']]
-        row = verify_attempt_evidence(root, receipt, plan)
+        row = verify_attempt_evidence(root, receipt, plan, client=storage)
         if not isinstance(row, dict):
             raise ValueError('Missing original local worker artifact')
         failure = native_local_failure_metadata(row)
@@ -141,7 +144,7 @@ def reconcile(tasks, outcomes):
 
 
 def reconcile_publication(outcomes):
-    """Use exactly the mixed 3–8-object allocation, never a local-only reseed."""
+    """Use exactly the mixed 3â€“8-object allocation, never a local-only reseed."""
     return reconcile(allocation(8, 'authoritative', PLATFORMS), outcomes)
 
 
