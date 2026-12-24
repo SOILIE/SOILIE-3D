@@ -1,0 +1,72 @@
+from collections import Counter
+import math
+from serverless.benchmark.review_annotations import presentation_label
+from serverless.benchmark.support_policy import ARCHITECTURE
+
+POLICY = "review-candidate-inventory-density-v1"
+MAX_DIFFERENCE = .25
+
+def signature(objects, aliases):
+    labels = []
+    for item in objects:
+        label = item["label"]
+        if item.get("kind", "furniture") != "furniture" or label.lower().replace(" ", "_").split(".")[0] in ARCHITECTURE:
+            continue
+        label = presentation_label(label)
+        labels.append(aliases.get(label, label))
+    return Counter(labels)
+
+def polygon_area(points):
+    return abs(sum(x*v-y*u for (x,y),(u,v) in zip(points,points[1:]+points[:1])))/2
+
+def footprint_area(corners):
+    points = sorted(set((float(c[0]),float(c[1])) for c in corners))
+    if len(points)<3: return 0.
+    def half(seq):
+        result=[]
+        for p in seq:
+            while len(result)>1:
+                a,b=result[-2:]
+                if (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])>0:break
+                result.pop()
+            result.append(p)
+        return result
+    return polygon_area(half(points)[:-1]+half(reversed(points))[:-1])
+
+def density(scene):
+    room=scene["room"]
+    regions=room.get("regions")
+    if regions is None:regions=[{"polygon":room["polygon"],"holes":room.get("holes",[])}]
+    area=sum(polygon_area(r["polygon"])-sum(polygon_area(h) for h in r.get("holes",[])) for r in regions)
+    if not math.isfinite(area) or area<=0:raise ValueError("Invalid room area")
+    items=[item for item in scene["objects"] if item.get("kind","furniture")=="furniture" and item["label"].lower().replace(" ","_").split(".")[0] not in ARCHITECTURE]
+    value=sum(footprint_area(item["corners"]) for item in items)/area
+    if not math.isfinite(value):raise ValueError("Invalid furniture density")
+    return value
+
+def validate(criteria):
+    if set(criteria)!={"policy","aliases","roomType","targets"} or criteria["policy"]!=POLICY or criteria["roomType"] not in ("bedroom","living_room"):
+        raise ValueError("Invalid frozen review candidate criteria")
+    if criteria["aliases"] not in ({},{"nightstand":"side table"}):raise ValueError("Unexpected matching aliases")
+    targets=criteria["targets"]
+    if not isinstance(targets,list) or not targets or len(targets)>480:raise ValueError("Expected finite frozen target bank")
+    ids=set()
+    for row in targets:
+        if set(row)!={"id","inventory","density","model"} or row["model"] not in ("layoutgpt","infinigen_controlled") or not isinstance(row["id"],str) or not row["id"] or row["id"] in ids:raise ValueError("Invalid target identity")
+        ids.add(row["id"])
+        if not isinstance(row["inventory"],dict) or not row["inventory"] or any(not isinstance(k,str) or type(v) is not int or v<=0 for k,v in row["inventory"].items()):raise ValueError("Invalid target inventory")
+        if not isinstance(row["density"],(int,float)) or not math.isfinite(row["density"]) or row["density"]<0:raise ValueError("Invalid target density")
+    return criteria
+
+def eligible(scene,criteria):
+    criteria=validate(criteria)
+    own=signature(scene["objects"],criteria["aliases"])
+    d=density(scene)
+    anchor={"bedroom":"bed","living_room":"sofa"}[criteria["roomType"]]
+    matches=[]
+    for r in criteria["targets"]:
+        target=Counter(r["inventory"])
+        delta=sum((own-target).values())
+        if sum(own.values())==sum(target.values()) and own[anchor]==target[anchor] and delta<=1 and abs(d-r["density"])<=MAX_DIFFERENCE:
+            matches.append({"id":r["id"],"model":r["model"],"substitutions":delta,"densityDifference":abs(d-r["density"])})
+    return {"eligible":bool(matches),"density":d,"matches":matches}

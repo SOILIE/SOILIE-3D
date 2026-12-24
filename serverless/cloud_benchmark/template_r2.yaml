@@ -1,0 +1,52 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private SOILIE benchmark using direct scoped R2 uploads and no durable AWS result bucket
+Parameters:
+  ImageUri:
+    Type: String
+  AllowedR2Host:
+    Type: String
+    AllowedPattern: '[0-9a-f]{32}\.r2\.cloudflarestorage\.com'
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}'
+      RetentionInDays: 14
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WriteOwnBenchmarkLogsOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LogGroup.Arn
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref AWS::StackName
+      PackageType: Image
+      Architectures: [x86_64]
+      Code:
+        ImageUri: !Ref ImageUri
+      MemorySize: 4096
+      Timeout: 900
+      EphemeralStorage:
+        Size: 1024
+      Role: !GetAtt Role.Arn
+      Environment:
+        Variables:
+          BENCHMARK_DIRECT_R2: '1'
+          BENCHMARK_R2_HOST: !Ref AllowedR2Host
+Outputs:
+  FunctionName:
+    Value: !Ref Function

@@ -156,8 +156,18 @@ def main():
         document = {"stages": stages, "placementSeconds": time.perf_counter()-started-observation_seconds,
                     "observationSeconds": observation_seconds, "blenderVersion": bpy.app.version_string,
                     "mode": "full" if args.full else "layout-only"}
+        origin = os.environ.get("SOILIE_BENCHMARK_START_NS")
+        if origin is not None:
+            wall_seconds=(time.perf_counter_ns()-int(origin))/1e9
+            if wall_seconds < observation_seconds:raise RuntimeError("Benchmark placement clock is invalid")
+            document["generationBoundaryWallSeconds"]=wall_seconds
+            document["generationBoundarySeconds"]=wall_seconds-observation_seconds
+        render_criteria = os.environ.get("SOILIE_REVIEW_RENDER_CRITERIA")
+        if render_criteria is not None:
+            from serverless.benchmark.review_render_candidates import eligible
+            document["reviewRenderDecision"] = eligible(stages["final"], json.loads(render_criteria))
         args.output.write_text(json.dumps(document, separators=(",", ":")), encoding="utf-8")
-        if not args.full:
+        if not args.full or ("reviewRenderDecision" in document and not document["reviewRenderDecision"]["eligible"]):
             raise LayoutCaptured()
         return result
 

@@ -82,9 +82,50 @@ def verified_provenance():
     return json.loads(raw)
 
 
+
+def archive_full_outputs(work,upload,request,allowed_host):
+    """Archive only actual generated files in Lambda ephemeral storage; direct R2 upload."""
+    import zipfile
+    from serverless.cloud_benchmark.r2_direct_contract import upload_exact
+    output=work/'output'; files=sorted(p for p in output.rglob('*') if p.is_file() and not p.is_symlink())
+    if not any(p.suffix.lower()=='.gif' for p in files) or not any(p.suffix.lower()=='.png' for p in files):
+        raise RuntimeError('Full render did not produce actual GIF and PNG outputs')
+    files.extend(work/name for name in ('request.json','selection.json','input.json','capture.json','worker.json','process.log') if (work/name).is_file())
+    manifest=[]; archive=work/'render-outputs.zip'
+    with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+        for path in files:
+            rel=path.relative_to(work).as_posix(); digest=hashlib.sha256()
+            with path.open('rb') as f:
+                for chunk in iter(lambda:f.read(1024*1024),b''):digest.update(chunk)
+            manifest.append({'file':rel,'sha256':digest.hexdigest(),'bytes':path.stat().st_size}); z.write(path,rel)
+        z.writestr('bundle-manifest.json',json.dumps(manifest,separators=(',',':')))
+    # Read the bounded archive into memory; no durable local workstation storage.
+    raw=archive.read_bytes(); key=upload_exact(upload,request,raw,allowed_host=allowed_host,kind='render')
+    return {'key':key,'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw),'files':manifest}
+
 def lambda_handler(event, context):
     import boto3
-    request = request_document(event)
+    direct=os.environ.get('BENCHMARK_DIRECT_R2')=='1'
+    upload=None; render_upload=None; qualification=None
+    if direct:
+        if set(event) not in ({'seed','roomType','objectCount','upload'},{'seed','roomType','objectCount','upload','qualificationMode'},{'seed','roomType','objectCount','upload','renderUpload','expectedInventory','renderCriteria'}):raise ValueError('Direct benchmark requires scoped result upload')
+        qualification=event.get('qualificationMode')
+        if qualification not in (None,'observer-layout','observer-full'):raise ValueError('Invalid qualification mode')
+        request=request_document({k:event[k] for k in ('seed','roomType','objectCount')})
+        upload=event['upload']
+        from serverless.cloud_benchmark.r2_direct_contract import validate_upload
+        validate_upload(upload,request,os.environ['BENCHMARK_R2_HOST'])
+        render_upload=event.get('renderUpload')
+        if render_upload is not None:
+            validate_upload(render_upload,request,os.environ['BENCHMARK_R2_HOST'],kind='render')
+            if render_upload['key']!=upload['key'].removesuffix('.json')+'.zip':raise ValueError('Render archive must bind the same attempt')
+            from serverless.benchmark.review_render_candidates import validate
+            criteria=validate(event['renderCriteria'])
+            if criteria['roomType']!=request['roomType']:raise ValueError('Render criteria room mismatch')
+            expected=event.get('expectedInventory')
+            if not isinstance(expected,list) or not expected or any(not isinstance(x,str) for x in expected):raise ValueError('Frozen exact render candidate inventory required')
+    else:
+        request = request_document(event)
     provenance = verified_provenance()
     runtime = Path(os.environ['SOILIE_RUNTIME_DIR'])
     identity = 'soilie-'+request['roomType']+'-'+str(request['seed'])
@@ -112,9 +153,12 @@ def lambda_handler(event, context):
                    '--work', str(work), '--runtime', str(runtime),
                    '--blender', os.environ['BLENDER_PATH'], '--blender-threads', '1',
                    '--support', '--solid-mesh-overlap']
+        if qualification=='observer-full' or render_upload is not None: command.append('--full')
         environment = os.environ.copy()
         environment.pop('SOILIE_ROOM_REQUEST', None)
         environment['PYTHONHASHSEED'] = '0'
+        environment.pop('SOILIE_REVIEW_RENDER_CRITERIA',None)
+        if render_upload is not None:environment['SOILIE_REVIEW_RENDER_CRITERIA']=json.dumps(criteria,separators=(',',':'))
         # Blender also consults PWD when resolving its startup .blend. Lambda
         # inherits /var/task even for a subprocess with a different cwd.
         environment['PWD'] = str(work)
@@ -122,6 +166,7 @@ def lambda_handler(event, context):
         # adapter. These have separate roots in the image, unlike a checkout.
         environment['PYTHONPATH'] = os.pathsep.join(('/var/task',str(runtime)))
         started = time.perf_counter()
+        if direct: environment['SOILIE_BENCHMARK_START_NS']=str(time.perf_counter_ns())
         with (work/'process.log').open('wb') as output:
             process = subprocess.Popen(command, cwd=work, env=environment,
                                        stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
@@ -144,8 +189,14 @@ def lambda_handler(event, context):
                 if process.poll() is None:
                     from serverless.benchmark.run_batch import terminate_tree
                     terminate_tree(process)
-        row['wallSeconds'] = time.perf_counter()-started
+        total_worker_wall = time.perf_counter()-started
+        row['wallSeconds'] = total_worker_wall
         row['generationSeconds'] = row['wallSeconds']-row.get('observationSeconds', 0)
+        if direct and row['status']=='complete':
+            row['workerWallSeconds']=total_worker_wall
+            row['wallSeconds']=row['generationBoundaryWallSeconds']
+            row['generationSeconds']=row['generationBoundarySeconds']
+            if row['generationSeconds']<0 or row['wallSeconds']>total_worker_wall+.1:raise RuntimeError('Invalid placement boundary')
         from serverless.benchmark.run_batch import retain_execution_log
         row['executionLog'] = retain_execution_log(work/'process.log')
         logs = (work/'process.log').read_text(errors='replace')
@@ -154,17 +205,31 @@ def lambda_handler(event, context):
         row['boundaryContainmentActivated'] = 'Room containment repair activated' in logs
         if (work/'selection.json').exists():
             row['selection'] = json.loads((work/'selection.json').read_text())['objects']
+        if direct and render_upload is not None and row['status']=='complete':
+            if row.get('selection')!=event['expectedInventory']:raise RuntimeError('Selected render inventory changed from frozen preflight')
+            from serverless.benchmark.review_render_candidates import eligible
+            decision=eligible(row['stages']['final'],criteria)
+            if row.get('reviewRenderDecision')!=decision:raise RuntimeError('Candidate matching decision differs')
+            if decision['eligible']:row['renderArchive']=archive_full_outputs(work,render_upload,request,os.environ['BENCHMARK_R2_HOST'])
         if row['status'] != 'complete':
             trace = logs.find('Traceback')
             row['errorTrace'] = logs[trace:trace+2400] if trace >= 0 else ''
             row['errorTail'] = logs[-1200:]
+    if direct:
+        row['awsRequestId']=context.aws_request_id
+        row['functionVersion']=context.function_version
+        row['qualificationMode']=qualification
     raw = json.dumps(row, separators=(',', ':')).encode()
     digest = hashlib.sha256(raw).hexdigest()
-    # Request IDs prevent a client retry from overwriting the first attempt.
-    key = 'attempts/'+identity+'/'+context.aws_request_id+'.json'
-    boto3.client('s3').put_object(Bucket=os.environ['RESULT_BUCKET'], Key=key,
-                                Body=raw, ContentType='application/json', ServerSideEncryption='AES256',
-                                Metadata={'sha256': digest})
+    if direct:
+        from serverless.cloud_benchmark.r2_direct_contract import upload_exact
+        key=upload_exact(upload,request,raw,allowed_host=os.environ['BENCHMARK_R2_HOST'])
+    else:
+        # Historical S3 protocol remains available only to its original stacks.
+        key = 'attempts/'+identity+'/'+context.aws_request_id+'.json'
+        boto3.client('s3').put_object(Bucket=os.environ['RESULT_BUCKET'], Key=key,
+                                    Body=raw, ContentType='application/json', ServerSideEncryption='AES256',
+                                    Metadata={'sha256': digest})
     print(json.dumps({'scene': identity, 'status': row['status'],
                       'generationSeconds': row['generationSeconds'], 'errorCode': row.get('errorCode')}))
     return {'key': key, 'sha256': digest, 'status': row['status'],
