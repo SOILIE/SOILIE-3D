@@ -122,6 +122,12 @@ class CorrectedFacing(unittest.TestCase):
         h2,p2=pair_headings(dict(reversed(list(c.items()))),d)
         self.assertEqual((h,p),(h2,p2))
 
+    def test_near_diagonal_cardinal_is_stable_below_contact_tolerance(self):
+        self.assertEqual(cardinal((0,0),(1,1+2e-7)),0)
+        self.assertEqual(cardinal((0,0),(1+2e-7,1)),0)
+        self.assertEqual(cardinal((0,0),(1,1+2e-5)),90)
+        self.assertEqual(cardinal((0,0),(-1,-1-2e-7)),180)
+
     def test_recompute_after_motion_and_mutual_dedicated_pair(self):
         c={'sofa':(0,0),'table':(0,1),'chair':(5,0),'desk':(5,2),'chair.1':(5,3)}
         h,p=pair_headings(c,{k:0 for k in c})

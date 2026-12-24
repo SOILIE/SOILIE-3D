@@ -19,7 +19,10 @@ def cardinal(source, destination):
     dx, dy = destination[0] - source[0], destination[1] - source[1]
     if math.hypot(dx, dy) <= 1e-8:
         return None
-    if abs(dx) < abs(dy):
+    # Equal-near diagonal bearings have two equally close cardinal choices.
+    # Resolve float32 world-centre rounding deterministically toward X within
+    # one micrometre, below the mesh contact tolerance (ten micrometres).
+    if abs(dx) + 1e-6 < abs(dy):
         return 90 if dy > 0 else 270
     return 0 if dx > 0 else 180
 

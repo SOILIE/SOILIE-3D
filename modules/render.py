@@ -742,7 +742,8 @@ def _pair_plan(inputs):
 
 def rotate_object_pairs(inputs, current_rotations):
     from modules.facing import heading_error
-    (desired, _assignments), _ = _pair_plan(inputs)
+    (desired, _assignments), centers = _pair_plan(inputs)
+    changed = []
     for identifier, row in inputs.items():
         obj = row['blender_obj']
         previous = degrees(obj.rotation_euler.z) % 360
@@ -750,8 +751,20 @@ def rotate_object_pairs(inputs, current_rotations):
         if heading_error(previous, target) > 1e-5:
             delta = (target - previous + 180) % 360 - 180
             obj.rotation_euler.z += radians(delta)
+            changed.append((identifier, obj))
         current_rotations[obj.name] = int(round(target)) % 360
     bpy.context.view_layer.update()
+    # The facing rule uses the bounding-box centre, whereas Blender's imported
+    # origin is the centre of mass. A yaw about that offset origin otherwise
+    # moves a chair's source centre and can change its own target cardinal.
+    # Keep the sampled planar centre fixed; only the intended yaw changes.
+    for identifier, obj in changed:
+        x, y = centers[identifier]
+        after = get_centroid(obj)
+        obj.location.x += x-after.x
+        obj.location.y += y-after.y
+    if changed:
+        bpy.context.view_layer.update()
     bpy.ops.object.select_all(action='DESELECT')
     return current_rotations
 
