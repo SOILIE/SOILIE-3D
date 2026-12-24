@@ -79,7 +79,7 @@ def comparable_inventory(first, second):
 
 
 def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=False, numbered=False, clear_fronts=False,
-            *, annotation_version=None, entrance_centers=None):
+            *, annotation_version=None, entrance_centers=None, window_centers=None):
     items = furniture(scene)
     # Opt-in supplement only: original primary review SVGs stay byte-identical.
     if entrance_centers is not None:
@@ -88,6 +88,12 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         entrance_centers=np.asarray(entrance_centers,dtype=float)
         if entrance_centers.ndim!=2 or entrance_centers.shape[1]!=2 or not len(entrance_centers) or not np.isfinite(entrance_centers).all():
             raise ValueError("Door-aware review requires actual finite entrance positions")
+    if window_centers is not None:
+        if entrance_centers is not None or scene.get('model') not in ('soilie','soilie3d','infinigen_controlled'):
+            raise ValueError('Window-aware review requires a separate native-window illustration')
+        window_centers=np.asarray(window_centers,dtype=float)
+        if window_centers.ndim!=2 or window_centers.shape[1]!=3 or not len(window_centers) or not np.isfinite(window_centers).all():
+            raise ValueError('Window-aware review requires actual finite window centers')
     # Explicit lists may intentionally contain only windows or other
     # architecture. Retain those real objects in the illustration without
     # changing what the benchmark counts as furniture. Ordinary furniture
@@ -318,6 +324,14 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
                 lines.append(f'<polygon data-native-entrance="{i}" points="{coords}" fill="none" stroke="white" stroke-width="5"/>')
                 lines.append(f'<polygon points="{coords}" fill="none" stroke="#8b3fbf" stroke-width="2.8"/>')
             lines.append('</g>')
+        if window_centers is not None and view=='plan':
+            lines.append('<g data-native-window-layer="plan">')
+            for i, center in enumerate(window_centers,1):
+                x,y=point([center[0],center[1],floor]); r=6
+                coords=f'x="{x-r:.2f}" y="{y-r:.2f}" width="{2*r}" height="{2*r}"'
+                lines.append(f'<rect data-native-window="{i}" {coords} fill="none" stroke="white" stroke-width="5"/>')
+                lines.append(f'<rect {coords} fill="none" stroke="#008b8b" stroke-width="2.8"/>')
+            lines.append('</g>')
     lines.extend(['<line x1="24" x2="696" y1="320" y2="320" stroke="#c2cbd3"/>',
                   '<line x1="24" x2="696" y1="640" y2="640" stroke="#c2cbd3"/>'])
     # Instructions belong to the assigned prompt, never inside a shared image.
@@ -348,6 +362,8 @@ def diagram(scene, highlight_ids=frozenset(), show_fronts=True, show_volumes=Fal
         lines.append(f'<text x="24" y="1076">{legend}</text>')
     if entrance_centers is not None:
         lines.append('<text x="24" y="960">Purple diamonds: actual doorway locations in plan; marker size is not door width.</text>')
+    if window_centers is not None:
+        lines.append('<text x="24" y="960">Teal open squares: actual window locations in plan; marker size is not window width.</text>')
     lines.append('</svg>')
     return "\n".join(lines)
 
