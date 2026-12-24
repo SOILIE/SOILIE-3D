@@ -425,18 +425,27 @@ def load_assets(inputs,params):
         asset_name = random.choice([f for f in obj_files if '_'.join(f.split('_')[:-1])==obj_name.split('.')[0]])
         # Import object into the scene
         bpy.ops.object.select_all(action='DESELECT')
-        bpy.ops.import_scene.obj(
+        # Blender's native OBJ importer reads the unchanged source geometry
+        # without materializing the legacy Python parser's large text graph.
+        # Keep the original axes, per-file single object and unsplit groups.
+        # Identify the newly created object directly rather than depending on
+        # importer-specific internal object labels or a previous duplicate.
+        before = {obj.as_pointer() for obj in bpy.data.objects}
+        bpy.ops.wm.obj_import(
             filepath=os.path.join('assets',asset_name),
-            use_split_objects=False,
-            use_split_groups=False,
-            axis_forward='-Y',
-            axis_up='Z')
-        # Add object to input dictionary for easier access later
-        asset_name = os.path.splitext(asset_name)[0]
-        matching_objects = [obj.name for obj in bpy.data.objects if obj.name.startswith(asset_name)]
-        if len(matching_objects)>1:
-            asset_name = max(matching_objects, key=blender_copy_index)
-        obj = bpy.data.objects.get(asset_name)
+            forward_axis='NEGATIVE_Y', up_axis='Z', global_scale=1.0,
+            clamp_size=0.0, use_split_objects=False, use_split_groups=False,
+            import_vertex_groups=False, validate_meshes=False)
+        imported = [obj for obj in bpy.data.objects if obj.as_pointer() not in before]
+        if len(imported)!=1 or imported[0].type!='MESH':
+            raise RuntimeError('Expected exactly one mesh from original asset '+asset_name)
+        obj=imported[0]
+        stem=os.path.splitext(asset_name)[0]
+        if blender_source_name(obj.name)!=stem:
+            obj.name=stem  # Blender assigns an independent duplicate suffix.
+        if blender_source_name(obj.name)!=stem:
+            raise RuntimeError('Native asset instance identity differs: '+asset_name)
+        asset_name=obj.name
         # OBJ imports may reuse material datablocks.  Focus animation mutates
         # material nodes, so every Blender instance must own independent copies
         # or a duplicate chair can silently inherit another chair's opacity.
