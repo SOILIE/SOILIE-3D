@@ -219,11 +219,18 @@ def lambda_handler(event, context):
                                  '--threads','1','--python-exit-code','2','--python',
                                  str(Path('/var/task/serverless/benchmark/render_checkpoint.py')),
                                  '--','--checkpoint-dir',str(work),'--verify-only']
-                with (work/'checkpoint-restore.log').open('wb') as log:
-                    subprocess.run(restore_command,cwd=work,env=environment,stdout=log,stderr=subprocess.STDOUT,
-                                   timeout=max(1,min(120,context.get_remaining_time_in_millis()/1000-20)),check=True)
-                restore=json.loads((work/'checkpoint-restore.json').read_bytes())
-                if restore.get('exactNativeGeometryRestored') is not True:raise RuntimeError('Native checkpoint restore failed')
+                try:
+                    with (work/'checkpoint-restore.log').open('wb') as log:
+                        subprocess.run(restore_command,cwd=work,env=environment,stdout=log,stderr=subprocess.STDOUT,
+                                       timeout=max(1,min(120,context.get_remaining_time_in_millis()/1000-20)),check=True)
+                    restore=json.loads((work/'checkpoint-restore.json').read_bytes())
+                    if restore.get('exactNativeGeometryRestored') is not True:raise RuntimeError('Native checkpoint restore failed')
+                except (subprocess.CalledProcessError,subprocess.TimeoutExpired,RuntimeError,ValueError,OSError) as error:
+                    # Preserve the real placed scene even if its independent
+                    # readback failed. The qualification gate still refuses it.
+                    restore={'exactNativeGeometryRestored':False,'errorType':type(error).__name__,
+                             'diagnosticTail':(work/'checkpoint-restore.log').read_text(errors='replace')[-1800:]}
+                    (work/'checkpoint-restore.json').write_text(json.dumps(restore,separators=(',',':')))
                 row['checkpointRestore']=restore
                 row['renderCheckpoint']=archive_checkpoint(work,render_upload,request,os.environ['BENCHMARK_R2_HOST'])
             else:

@@ -76,6 +76,9 @@ def main():
     import argparse,importlib.util,sys
     root=str(Path(__file__).resolve().parents[2])
     if root not in sys.path:sys.path.insert(0,root)
+    # Match capture_model.main: render.py intentionally imports its original standalone modules.
+    module_root=str(Path.cwd()/"modules")
+    if module_root not in sys.path:sys.path.insert(0,module_root)
     parser=argparse.ArgumentParser()
     parser.add_argument("--checkpoint-dir",type=Path,required=True)
     parser.add_argument("--verify-only",action="store_true")
