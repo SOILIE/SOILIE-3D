@@ -59,6 +59,15 @@ def render_checkpoint(directory,model,verify_only=False,frame_indices=None):
         return None
     random.setstate(as_tuple(state["pythonRandomState"]))
     colors={k:Vector(v) for k,v in state["colors"].items()}
+    # A shard can omit the first ordinary still, so Blender may not create
+    # the otherwise fresh output directory before the native input JSON.
+    Path("output").mkdir(exist_ok=True)
+    original_folder=model.generate_next_output_folder
+    def initialized_folder():
+        folder=original_folder()
+        (Path("output")/folder).mkdir(exist_ok=False)
+        return folder
+    model.generate_next_output_folder=initialized_folder
     result=model.render_placed_scene(state["ogInputs"],inputs,state["params"],colors,walls,state["entrance"],None,frame_indices=frame_indices)
     (directory/"render-result.json").write_text(json.dumps(result,separators=(",",":")),encoding="utf-8")
     return result
