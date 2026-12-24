@@ -122,6 +122,28 @@ class CorrectedFacing(unittest.TestCase):
         h2,p2=pair_headings(dict(reversed(list(c.items()))),d)
         self.assertEqual((h,p),(h2,p2))
 
+    def test_pair_rotation_preserves_sampled_centre_with_offset_origin(self):
+        import ast, math
+        from pathlib import Path
+        from types import SimpleNamespace as NS
+        root=Path(__file__).resolve().parents[1]
+        tree=ast.parse((root/'modules/render.py').read_text(encoding='utf8'))
+        function=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='rotate_object_pairs')
+        def centroid(obj):
+            angle=obj.rotation_euler.z
+            return NS(x=obj.location.x+math.cos(angle)*.2-math.sin(angle)*.1,
+                      y=obj.location.y+math.sin(angle)*.2+math.cos(angle)*.1)
+        objects={'chair':NS(name='chair_0001',location=NS(x=1.,y=2.),rotation_euler=NS(z=0.)),
+                 'chair.1':NS(name='chair_0001.001',location=NS(x=3.,y=4.),rotation_euler=NS(z=0.))}
+        centers={k:(centroid(o).x,centroid(o).y) for k,o in objects.items()}
+        env={'degrees':math.degrees,'radians':math.radians,'get_centroid':centroid,
+             '_pair_plan':lambda x:(({'chair':90,'chair.1':270},{}),centers),
+             'bpy':NS(context=NS(view_layer=NS(update=lambda:None)),ops=NS(object=NS(select_all=lambda **kw:None)))}
+        exec(compile(ast.Module(body=[function],type_ignores=[]),'<fixture>','exec'),env)
+        env['rotate_object_pairs']({k:{'blender_obj':o} for k,o in objects.items()},{})
+        for k,o in objects.items():
+            self.assertAlmostEqual(centroid(o).x,centers[k][0]); self.assertAlmostEqual(centroid(o).y,centers[k][1])
+
     def test_near_diagonal_cardinal_is_stable_below_contact_tolerance(self):
         self.assertEqual(cardinal((0,0),(1,1+2e-7)),0)
         self.assertEqual(cardinal((0,0),(1+2e-7,1)),0)

@@ -21,7 +21,7 @@ INFRA_RESERVE=1.0
 CONCURRENCY=6
 REGION='ca-central-1'
 ACCOUNT='584920243246'
-QUALIFICATION_PHASES=('qualification','qualification-memory')
+QUALIFICATION_PHASES=('qualification','qualification-memory','qualification-facing')
 
 def now():return datetime.now(UTC).isoformat()
 
@@ -30,11 +30,16 @@ def tasks_for(phase):
         original=[{'id':room+'-'+mode,'platform':'lambda','qualificationMode':mode,
                    'request':{'mode':'room_type','roomType':room,'objectCount':4,'seed':900100001+i,'allowDuplicates':True,'sameObjectsAcrossScenes':True}}
                   for i,room in enumerate(auth.ROOMS) for mode in ('observer-layout','observer-checkpoint')]
-        if phase=='qualification-memory':
+        if phase in ('qualification-memory','qualification-facing'):
             prior=next(r for r in tasks_for('pilot') if r['id']=='lambda-living_room-0014')
             if prior['request']['seed']!=1000058823 or prior['request']['objectCount']!=5:
                 raise ValueError('Exact failed pilot case changed')
-            return [{**prior,'id':'living_room-memory-regression','qualificationMode':'observer-layout'},*original]
+            original=[{**prior,'id':'living_room-memory-regression','qualificationMode':'observer-layout'},*original]
+        if phase=='qualification-facing':
+            prior=next(r for r in tasks_for('pilot') if r['id']=='lambda-living_room-0031')
+            if prior['request']['seed']!=1000126619 or prior['request']['objectCount']!=4:
+                raise ValueError('Exact failed facing pilot case changed')
+            original=[{**prior,'id':'living_room-facing-regression','qualificationMode':'observer-layout'},*original]
         return original
     if phase not in ('pilot','authoritative'):raise ValueError('Invalid direct phase')
     return [r for r in auth.allocation(8,phase,auth.PLATFORMS) if r['platform']=='lambda']
