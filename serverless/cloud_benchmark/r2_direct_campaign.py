@@ -86,7 +86,7 @@ def prepare(args,storage):
     checks=auth.SOURCE_CHECKS-{'observerParity'}
     if audit.get('runtimeProvenanceSha256')!=psha or not all(audit.get('checks',{}).get(k) is True for k in checks):raise ValueError('Current actual source audit checks must pass before cloud qualification')
     base,version=auth.versioned_function(args.function)
-    config={'function':args.function,'image':args.image,'region':REGION,'profile':'hms','bucket':R2_BUCKET,'r2Host':R2_HOST,'budgetUSD':BUDGET,'infrastructureReserveUSD':INFRA_RESERVE,'lambdaConcurrency':CONCURRENCY,'memoryMB':4096,'ephemeralMB':1024,'rateCard':auth.validate_rates(json.loads(Path(args.rates).read_bytes()),REGION),'objectCountDefinition':auth.OBJECT_COUNT_DEFINITION,'objectCountPolicy':auth.OBJECT_COUNT_POLICY,'runtimeSnapshot':{'sourceCommit':provenance['baselineCommit'],'version':provenance['version'],'files':{k:v['sha256'] for k,v in provenance['files'].items()},'provenanceSha256':psha}}
+    config={'function':args.function,'image':args.image,'region':REGION,'profile':'hms','bucket':R2_BUCKET,'r2Host':R2_HOST,'budgetUSD':BUDGET,'infrastructureReserveUSD':INFRA_RESERVE,'lambdaConcurrency':CONCURRENCY,'memoryMB':args.memory_mb,'ephemeralMB':1024,'rateCard':auth.validate_rates(json.loads(Path(args.rates).read_bytes()),REGION),'objectCountDefinition':auth.OBJECT_COUNT_DEFINITION,'objectCountPolicy':auth.OBJECT_COUNT_POLICY,'runtimeSnapshot':{'sourceCommit':provenance['baselineCommit'],'version':provenance['version'],'files':{k:v['sha256'] for k,v in provenance['files'].items()},'provenanceSha256':psha}}
     phase=args.phase;parent=None
     if phase!='qualification':
         parent=load_plan(storage,args.parent_plan)
@@ -115,7 +115,7 @@ def prepare(args,storage):
 
 def verify_function(p,session):
     cfg=p['configuration'];base,version=auth.versioned_function(cfg['function']);f=session.client('lambda').get_function(FunctionName=cfg['function']);v=f['Configuration']; env=v.get('Environment',{}).get('Variables',{})
-    if (f['Code'].get('ResolvedImageUri')!=cfg['image'] or v.get('Version')!=version or v.get('MemorySize')!=4096 or v.get('Timeout')!=900 or v.get('EphemeralStorage',{}).get('Size')!=1024 or v.get('Architectures')!=['x86_64'] or env.get('BENCHMARK_DIRECT_R2')!='1' or env.get('BENCHMARK_R2_HOST')!=R2_HOST):raise ValueError('Direct function configuration differs')
+    if (f['Code'].get('ResolvedImageUri')!=cfg['image'] or v.get('Version')!=version or v.get('MemorySize')!=cfg['memoryMB'] or v.get('Timeout')!=900 or v.get('EphemeralStorage',{}).get('Size')!=1024 or v.get('Architectures')!=['x86_64'] or env.get('BENCHMARK_DIRECT_R2')!='1' or env.get('BENCHMARK_R2_HOST')!=R2_HOST):raise ValueError('Direct function configuration differs')
     limits=session.client('lambda').get_account_settings()['AccountLimit']
     if limits.get('UnreservedConcurrentExecutions',0)<CONCURRENCY:raise ValueError('Account concurrency headroom is too small for the bounded pool')
 
@@ -145,7 +145,7 @@ def invoke(storage,lambda_client,p,task,intent,ledger_key):
     immutable_json(storage,ledger_key+'/identity.json',identity)
     body=json.loads(response['Payload'].read());report=records[0] if len(records)==1 else ''; billed=re.search(r'Billed Duration:\s*([\d.]+) ms',report)
     if not billed or not identity['awsRequestId'] or identity['executedVersion']!=auth.versioned_function(p['configuration']['function'])[1]:raise ValueError('Uncertain actual Lambda receipt')
-    seconds=float(billed[1])/1000; receipt={'planSha256':p['planSha256'],'attemptId':intent['attemptId'],'awsRequestId':identity['awsRequestId'],'billedSeconds':seconds,'costUSD':auth.invocation_cost(seconds,p['configuration']['rateCard']),'finishedAt':now()}
+    seconds=float(billed[1])/1000; receipt={'planSha256':p['planSha256'],'attemptId':intent['attemptId'],'awsRequestId':identity['awsRequestId'],'billedSeconds':seconds,'costUSD':auth.invocation_cost(seconds,p['configuration']['rateCard'],p['configuration']['memoryMB'],p['configuration']['ephemeralMB']),'finishedAt':now()}
     if response.get('FunctionError'):receipt.update(status='failed',error='Lambda function error')
     else:
         if body.get('key')!=intent['resultKey']:raise ValueError('Lambda returned a different result key')
@@ -173,7 +173,7 @@ def run(args,storage):
     try:
         intents,receipts=ledger(storage)
         if any(key not in receipts for key in intents):raise ValueError('Uncertain earlier paid invocation: reconcile its exact R2 identity before more dispatch')
-        prior=settled(storage,p); tasks=[t for t in p['requests'] if t['id'] not in prior];spent=sum(receipts[k]['costUSD'] for k in intents);reserved=auth.invocation_cost(915,cfg['rateCard']);lambda_client=session.client('lambda',config=Config(read_timeout=930,connect_timeout=15,retries={'total_max_attempts':1},max_pool_connections=CONCURRENCY))
+        prior=settled(storage,p); tasks=[t for t in p['requests'] if t['id'] not in prior];spent=sum(receipts[k]['costUSD'] for k in intents);reserved=auth.invocation_cost(915,cfg['rateCard'],cfg['memoryMB'],cfg['ephemeralMB']);lambda_client=session.client('lambda',config=Config(read_timeout=930,connect_timeout=15,retries={'total_max_attempts':1},max_pool_connections=CONCURRENCY))
         active={};stopping=False;dispatched=0
         def stop(*_):
             nonlocal stopping
@@ -199,7 +199,7 @@ def run(args,storage):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--credential-file',required=True);sub=parser.add_subparsers(dest='command',required=True);a=sub.add_parser('prepare');a.add_argument('--phase',choices=('qualification','pilot','authoritative'),required=True)
     for flag in ('function','image','provenance','source-audit','rates'):a.add_argument('--'+flag,required=True)
-    a.add_argument('--parent-plan');a.add_argument('--render-plan');b=sub.add_parser('run');b.add_argument('--plan-sha',required=True);b.add_argument('--max-new-calls',type=int,default=0);b.add_argument('--stop-file');args=parser.parse_args();storage=r2_client(args.credential_file)
+    a.add_argument('--memory-mb',type=int,choices=(3008,4096),default=4096);a.add_argument('--parent-plan');a.add_argument('--render-plan');b=sub.add_parser('run');b.add_argument('--plan-sha',required=True);b.add_argument('--max-new-calls',type=int,default=0);b.add_argument('--stop-file');args=parser.parse_args();storage=r2_client(args.credential_file)
     if args.command=='prepare':prepare(args,storage)
     else:run(args,storage)
 

@@ -3,6 +3,10 @@ Description: Private SOILIE benchmark using direct scoped R2 uploads and no dura
 Parameters:
   ImageUri:
     Type: String
+  BenchmarkMemoryMB:
+    Type: Number
+    AllowedValues: [3008, 4096]
+    Default: 4096
   AllowedR2Host:
     Type: String
     AllowedPattern: '[0-9a-f]{32}\.r2\.cloudflarestorage\.com'
@@ -38,7 +42,7 @@ Resources:
       Architectures: [x86_64]
       Code:
         ImageUri: !Ref ImageUri
-      MemorySize: 4096
+      MemorySize: !Ref BenchmarkMemoryMB
       Timeout: 900
       EphemeralStorage:
         Size: 1024
