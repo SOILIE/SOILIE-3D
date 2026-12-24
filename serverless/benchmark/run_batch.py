@@ -161,7 +161,7 @@ def terminate_tree(process):
     process.wait()
 
 
-def worker(args):
+def worker(args, *, replace_process=False):
     from serverless.common.model_runtime import generate_model_inputs_with_diagnostics, select_model_objects
     request = json.loads((args.work/"request.json").read_text())
     started = time.perf_counter()
@@ -190,19 +190,30 @@ def worker(args):
         cmd.append("--support")
     if args.solid_mesh_overlap:
         cmd.append("--solid-mesh-overlap")
-    result = subprocess.run(supervised(cmd), cwd=args.work)
-    if result.returncode:
-        raise RuntimeError(f"Blender exited {result.returncode}")
-    if not (args.work/"capture.json").exists():
-        raise RuntimeError("No final-placement capture; output is not successful")
-    write_json(args.work/"worker.json", {
+    metadata = {
         "selectionSeconds": selection_seconds,
         **counts,
         "selectedObjectCount": len(objects),
         "companionWindowCount": companion_windows,
         "renderedWindowCount": input_windows,
         "alignmentDiagnostics": alignment_diagnostics,
-    })
+    }
+    if replace_process:
+        # Lambda has a strict shared memory cap. The coordinate sampler imports
+        # the original numerical libraries and retains large pools; do not keep
+        # that Python process resident while Blender constructs native geometry.
+        # The handler still owns the same process group, checks exit status and
+        # requires both the original capture and worker metadata before success.
+        write_json(args.work/"worker.json", metadata)
+        os.chdir(args.work)
+        os.execv(cmd[0], cmd)
+        raise RuntimeError("Native renderer exec returned unexpectedly")
+    result = subprocess.run(supervised(cmd), cwd=args.work)
+    if result.returncode:
+        raise RuntimeError(f"Blender exited {result.returncode}")
+    if not (args.work/"capture.json").exists():
+        raise RuntimeError("No final-placement capture; output is not successful")
+    write_json(args.work/"worker.json", metadata)
 
 
 def count_configuration(requests=None, object_count=None):

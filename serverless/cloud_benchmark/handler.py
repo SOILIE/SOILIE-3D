@@ -185,6 +185,8 @@ def lambda_handler(event, context):
                 process.wait(timeout=max(1, min(900, context.get_remaining_time_in_millis()/1000-20)))
                 if process.returncode:
                     row['errorCode'] = 'GENERATION_FAILED'
+                elif not all((work/name).is_file() for name in ('capture.json','worker.json')):
+                    row['errorCode'] = 'MISSING_NATIVE_CAPTURE'
                 else:
                     row.update(json.loads((work/'capture.json').read_text()))
                     row.update(json.loads((work/'worker.json').read_text()))
