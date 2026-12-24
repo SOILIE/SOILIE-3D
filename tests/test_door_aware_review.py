@@ -46,4 +46,29 @@ class DoorAwareReviewTests(unittest.TestCase):
             self.assertTrue(all('orientation' not in a and 'pairId' not in a for a in manifest['assignments']))
             self.assertEqual(len(json.loads((out/'private-sources.json').read_bytes())['pairs']['p1']['assignmentSides']),4)
 
+    def test_asymmetric_door_counts_are_neutral_and_counterbalanced(self):
+        _,model,baseline=list(scenes())
+        model['units']=baseline['units']='m'
+        model['room']['entrances']=[{'threshold':[[2.5,0],[3.4,0]]}]
+        baseline['provenance']={'blendSha256':'fixture-blend','stateSha256':'fixture-state','roomId':'fixture-room'}
+        native={'status':'verified-native','sceneId':baseline['id'],'roomId':'fixture-room',
+                'blendSha256':'fixture-blend','stateSha256':'fixture-state',
+                'matched':[{'nativeCenterM':[1,0,1.3]},{'nativeCenterM':[2,0,1.3]}],
+                'unmatchedNative':[{'nativeCenterM':[0,1,1.3]}]}
+        pair=build_pair('asymmetric',model,baseline,native)
+        self.assertEqual(pair['version'],'native-entrance-supplement-v2')
+        self.assertIn(b'data-native-entrance="1"',pair['images']['soilie']['svg'])
+        self.assertNotIn(b'data-native-entrance="2"',pair['images']['soilie']['svg'])
+        self.assertIn(b'data-native-entrance="3"',pair['images']['infinigen_controlled']['svg'])
+        for i in (0,2):
+            a,b=pair['assignments'][i:i+2]
+            self.assertEqual(a['prompt'],b['prompt'])
+            self.assertIn('More doors are neither automatically better nor worse',a['prompt'])
+            self.assertIn('choose tie even when the doorway counts differ',a['prompt'])
+            self.assertEqual((a['evidence']['left']['markedEntrances'],a['evidence']['right']['markedEntrances']),(1,3))
+            self.assertEqual(a['evidence']['left'],b['evidence']['right'])
+            self.assertEqual(a['evidence']['right'],b['evidence']['left'])
+        self.assertIn('A single clear entrance may offer excellent access',pair['assignments'][0]['prompt'])
+        self.assertIn('An activity does not need a separate door',pair['assignments'][2]['prompt'])
+
 if __name__=='__main__':unittest.main()

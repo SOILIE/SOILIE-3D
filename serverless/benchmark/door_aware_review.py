@@ -15,7 +15,7 @@ from serverless.benchmark.geometry import room_geometry
 from shapely.geometry import Point
 from serverless.study import functional_rubric_v8 as primary
 
-VERSION='native-entrance-supplement-v1'
+VERSION='native-entrance-supplement-v2'
 PROFILES=('access','room_function')
 
 
@@ -79,15 +79,29 @@ def prompt(profile):
         'their size is a display convention, NOT passage width. Do not infer exact width, swing, opening state, '
         'threshold height or physical human clearance from the markers. Use the same standard on both rooms. '
         'A route that is unclear from the supplied box geometry is uncertain, not automatically blocked. '
-        'Acknowledge multiple entrances without rewarding their number alone. Do not score source/model identity.')
+        'Rooms may have one doorway on one side and multiple on the other. Treat every marked doorway as a potential '
+        'entry or exit; do not assume where it leads outside the depicted room. More doors are neither automatically '
+        'better nor worse. Evaluate the actual routes and the severity of their limitations, not a door count, a '
+        'sum of doorway defects, or a percentage of clear doors. If the accessible routes and functional consequences '
+        'are comparable, choose tie even when the doorway counts differ. Do not score source/model identity.')
     criteria=('For each doorway, examine whether it connects to the room interior and permits reasonable approach '
-              'to usable furniture regions. Contrast clear routes, local obstructions, dead ends and detours; '
-              'describe uncertainty where boxes cannot establish actual access. Judge access and circulation, not furniture quality.'
+              'to usable furniture regions. Assess which regions are reachable via at least one usable entrance, '
+              'and how straightforward the internal routes are. A single clear entrance may offer excellent access; '
+              'additional doors matter only insofar as they provide genuinely useful alternatives, or introduce '
+              'a consequential local obstruction or circulation conflict. Another usable entrance may mitigate, '
+              'but does not erase, a specific obstructed entrance; assess its actual consequence rather than '
+              'counting it as an automatic room-level penalty. Contrast clear routes, local obstructions, dead ends '
+              'and detours; describe uncertainty where boxes cannot establish actual access. Judge access and '
+              'circulation, not furniture quality.'
               if profile=='access' else
               'Judge the activities supported by the furniture actually present. Consider whether those activity '
               'areas are reachable from at least one marked doorway and whether their use interferes with transit '
-              'to another area. Loss of a usable activity matters more than a modest inconvenience. Do not simply '
-              'add up door or furniture counts or repeat the access score.')
+              'to another area or along a plausible path between entrances. An activity does not need a separate '
+              'door, and access by one usable route can be sufficient. Additional entrances affect room function '
+              'only if they materially improve activity use or create a genuine conflict with an activity. Do not '
+              'infer traffic volume, household use or room connections outside the diagram. Loss of a usable '
+              'activity matters more than a modest inconvenience. Do not simply add up door or furniture counts '
+              'or repeat the access score.')
     return '\n\n'.join((common,criteria,primary.DIMENSIONS[profile],primary.previous.READING,
         'Return one comparison (left/right/tie), a concise explanation referencing each room, and uncertainty about any doorway or activity that cannot be resolved from the evidence.'))
 
