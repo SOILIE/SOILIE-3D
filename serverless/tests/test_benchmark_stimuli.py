@@ -38,6 +38,24 @@ class StimulusTests(unittest.TestCase):
         self.assertEqual(4, len(selected))
         self.assertTrue(all(pair[0] == "infinigen_controlled" for pair in selected))
 
+    def test_uniform_publication_matching_accepts_one_third_and_rejects_larger_density_gap(self):
+        from serverless.cloud_benchmark.reviews import matching_conditions, PUBLICATION_MATCHING_POLICY
+        for _, baseline, overlap, density in matching_conditions(PUBLICATION_MATCHING_POLICY):
+            left, right = fixture('soilie', 1), fixture(baseline, 1)
+            left['scene']['objects'].append({'id':'c','label':'chair','corners':box_corners([2,1,.5],[1,1,1])})
+            right['scene']['objects'][1]['label'] = 'lamp'
+            right['scene']['objects'].append({'id':'c','label':'cabinet','corners':box_corners([2,1,.5],[1,1,1])})
+            left['metrics']['furnitureDensity'], right['metrics']['furnitureDensity'] = .25, .5
+            kw = dict(limit=1, baselines=(baseline,), minimum_semantic_similarity=overlap,
+                      maximum_density_difference=density)
+            self.assertEqual(1/3, semantic_similarity(left['scene'], right['scene']))
+            self.assertEqual(1, len(select_pairs([left, right], **kw)))
+            right['metrics']['furnitureDensity'] = .501
+            self.assertEqual([], select_pairs([left, right], **kw))
+            right['metrics']['furnitureDensity'] = .5
+            right['scene']['objects'][0]['label'] = 'table'
+            self.assertEqual([], select_pairs([left, right], **kw))
+
     def test_density_matching_policy_is_explicit_per_study(self):
         left = fixture("soilie", 1)
         right = fixture("infinigen_controlled", 1)

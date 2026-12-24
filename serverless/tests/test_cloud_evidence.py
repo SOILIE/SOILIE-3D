@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from serverless.cloud_benchmark.evidence import corrected_source, sha, validate_final
-from serverless.cloud_benchmark.reviews import prepare
+from serverless.cloud_benchmark.reviews import (prepare, matching_conditions, LEGACY_MATCHING_POLICY, PUBLICATION_MATCHING_POLICY)
 from serverless.cloud_benchmark.submit_reviews import submit
 
 
@@ -51,6 +51,14 @@ class EvidenceTests(unittest.TestCase):
                 corrected_source(grid,{**source['request'],'objectCount':4},entry)
             with self.assertRaisesRegex(ValueError,'modified'):
                 corrected_source(grid,source['request'],{**entry,'sha256':'bad'})
+
+    def test_publication_matching_policy_is_uniform_and_legacy_is_preserved(self):
+        self.assertEqual(matching_conditions(PUBLICATION_MATCHING_POLICY), (
+            ('set-a','layoutgpt',1/3,.25), ('set-b','infinigen_controlled',1/3,.25)))
+        self.assertEqual(matching_conditions(LEGACY_MATCHING_POLICY), (
+            ('set-a','layoutgpt',.4,.25), ('set-b','infinigen_controlled',1/3,1)))
+        with self.assertRaisesRegex(ValueError,'Unknown review matching policy'):
+            matching_conditions('unknown')
 
     def test_only_full_cohort_can_start_review_preparation(self):
         with self.temporary() as folder:

@@ -10,7 +10,7 @@ import time
 
 from serverless.cloud_benchmark.checkpoint import write_json
 from serverless.cloud_benchmark.evidence import compile_full
-from serverless.cloud_benchmark.reviews import prepare
+from serverless.cloud_benchmark.reviews import (prepare, LEGACY_MATCHING_POLICY, PUBLICATION_MATCHING_POLICY)
 from serverless.benchmark.run_batch import run_lock
 
 
@@ -19,6 +19,8 @@ def main():
     for key in ('grid','campaign','cloud-evidence','output'):
         parser.add_argument('--'+key,type=Path,required=True)
     parser.add_argument('--wait',action='store_true')
+    parser.add_argument('--matching-policy', choices=(LEGACY_MATCHING_POLICY, PUBLICATION_MATCHING_POLICY),
+                        default=LEGACY_MATCHING_POLICY)
     args=parser.parse_args()
     with run_lock(args.output/'finalizer-lock'):
         while not (args.grid/'local-completion.json').exists():
@@ -30,7 +32,7 @@ def main():
             write_json(args.output/'readiness.json',{'stage':'auditing_and_measuring','reviewersStarted':0})
             compile_full(args.grid,args.campaign,args.cloud_evidence,args.output/'evidence')
             write_json(args.output/'readiness.json',{'stage':'freezing_review_pairs','reviewersStarted':0})
-            prepare(args.output/'evidence',args.output/'review')
+            prepare(args.output/'evidence',args.output/'review',args.matching_policy)
         except Exception as error:
             write_json(args.output/'readiness.json',{'stage':'failed','reviewersStarted':0,'error':str(error)})
             raise

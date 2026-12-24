@@ -15,7 +15,20 @@ PLAN=['orientation','orientation','proportions','proportions','relationships',
       'relationships','access','access','room_function','room_function']
 
 
-def prepare(evidence, output):
+LEGACY_MATCHING_POLICY = 'legacy-asymmetric-v1'
+PUBLICATION_MATCHING_POLICY = 'publication-uniform-v2'
+
+
+def matching_conditions(policy):
+    if policy == LEGACY_MATCHING_POLICY:
+        return (('set-a','layoutgpt',.4,.25),('set-b','infinigen_controlled',1/3,1))
+    if policy == PUBLICATION_MATCHING_POLICY:
+        return (('set-a','layoutgpt',1/3,.25),('set-b','infinigen_controlled',1/3,.25))
+    raise ValueError('Unknown review matching policy')
+
+
+def prepare(evidence, output, matching_policy=LEGACY_MATCHING_POLICY):
+    conditions = matching_conditions(matching_policy)
     cohort=json.loads((evidence/'cohort.json').read_bytes())
     if not cohort['complete'] or cohort['soilieScenes']!=10000:
         raise ValueError('Require the complete 10,000-scene cohort, not a rolling subset')
@@ -28,8 +41,7 @@ def prepare(evidence, output):
         raise ValueError('Final review pool must have 5,000 distinct rooms of each type')
     images=output/'site/benchmarks/stimuli'
     protocols=[]
-    for name,baseline,similarity,density in (
-            ('set-a','layoutgpt',.4,.25),('set-b','infinigen_controlled',1/3,1)):
+    for name,baseline,similarity,density in conditions:
         folder=output/name; folder.mkdir(parents=True,exist_ok=True)
         parts=[]
         for room in ('bedroom','living_room'):
@@ -49,6 +61,8 @@ def prepare(evidence, output):
             'soiliePool':'All 10,000 completed scenes: 2,500 in each room-type/platform condition; no completion-order selection.',
             'scope':'The complete fixed four-condition allocation; immutable final corrected placements.',
             'roomProtocols':[part['studyVersion'] for part in parts]}
+        if matching_policy != LEGACY_MATCHING_POLICY:
+            document['sampling']['matchingPolicy'] = matching_policy
         document['studyVersion']='balanced-platform-'+digest(document)[:20]
         protocol=folder/'protocol.json'
         if protocol.exists() and json.loads(protocol.read_bytes())!=document:
@@ -84,8 +98,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--evidence',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--matching-policy', choices=(LEGACY_MATCHING_POLICY, PUBLICATION_MATCHING_POLICY),
+                        default=LEGACY_MATCHING_POLICY)
     args=parser.parse_args()
-    prepare(args.evidence,args.output)
+    prepare(args.evidence,args.output,args.matching_policy)
 
 
 if __name__=='__main__':
