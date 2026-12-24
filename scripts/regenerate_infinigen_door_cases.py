@@ -42,6 +42,10 @@ def run_case(row,args,ordinal):
             if result.returncode:raise RuntimeError(f'{row["originalSceneId"]}: generation runner failed, see {work}')
         record=json.loads(checkpoint.read_bytes())
         if record.get('status')!='complete':
+            log_path=native_dir/'process.log'
+            detail=log_path.read_text(encoding='utf-8',errors='replace') if log_path.exists() else ''
+            if any(marker in detail for marker in ('which is not supported. Please use', 'ModuleNotFoundError:', 'error while loading shared libraries:', 'ImportError: lib', 'No space left on device')):
+                raise RuntimeError(f'{row["originalSceneId"]}: infrastructure failure; original candidate is not rejected: {log_path}')
             write(rejection,{'seed':seed,'reason':'native controlled inventory or generation unsuccessful','nativeStatus':record.get('errorCode')});continue
         state_path=native_dir/'solve_state.json';blend_path=native_dir/'scene.blend'
         scene_path=work/'export.json';new_id=f'controlled-infinigen-{room}-native-door-{seed:x}'
@@ -65,6 +69,8 @@ def run_case(row,args,ordinal):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--plan',type=Path,required=True);p.add_argument('--repository',type=Path,required=True);p.add_argument('--infinigen',type=Path,required=True);p.add_argument('--site-packages',type=Path,required=True);p.add_argument('--blender',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--workers',type=int,default=2);p.add_argument('--threads',type=int,default=3);p.add_argument('--timeout',type=int,default=1800);p.add_argument('--max-candidates',type=int,default=8);args=p.parse_args()
+    version=subprocess.run([str(args.blender),'--version'],capture_output=True,text=True,check=True).stdout.splitlines()[0]
+    if version.strip()!='Blender 3.6.0':raise RuntimeError(f'Pinned Infinigen requires Blender 3.6.0, got {version}')
     rows=json.loads(args.plan.read_bytes())['rows'];assert len(rows)==13 and len({x['originalSceneId'] for x in rows})==13
     if args.workers<1 or args.threads<1 or args.max_candidates<1:raise ValueError('Positive bounded resources required')
     args.output.mkdir(parents=True,exist_ok=True); lock=args.output/'controller.lock'

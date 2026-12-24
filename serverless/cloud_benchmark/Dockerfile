@@ -9,6 +9,7 @@ FROM ${BASE_IMAGE}
 RUN rm -rf /var/task/soilie-runtime/modules
 COPY modules /var/task/soilie-runtime/modules
 COPY data /var/task/soilie-runtime/data
+COPY assets/entrance /var/task/soilie-runtime/assets/entrance
 COPY serverless /var/task/serverless
 COPY package.json /var/task/package.json
 COPY provenance.json /var/task/soilie-runtime/model-provenance.json

@@ -52,12 +52,12 @@ Copy-Item -LiteralPath (Join-Path $repo 'modules'),(Join-Path $repo 'serverless'
 Copy-Item -LiteralPath (Join-Path $repo 'package.json') -Destination $context
 Copy-Item -LiteralPath (Join-Path $repo '.codex/runtime/model-provenance.json') -Destination (Join-Path $context 'provenance.json')
 # A digest-pinned base can retain immutable meshes/source observations while
-# the human-authored combination policy changes. Overlay only the five current
-# catalogs, never a broad data tree or unrelated local source staging.
+# the human-authored combination policy changes. Overlay the current catalogs
+# and corrected compact/canonical colour distribution; never a broad data tree.
 $catalogContext = Join-Path $context 'data'
 New-Item -ItemType Directory -Path $catalogContext | Out-Null
 $provenance = Get-Content -LiteralPath (Join-Path $context 'provenance.json') -Raw | ConvertFrom-Json
-foreach ($catalog in @('working-combos-refined.csv', 'working-combos-bedroom.csv', 'working-combos-livingroom.csv', 'working-combos-kitchen.csv', 'working-combos-bathroom.csv')) {
+foreach ($catalog in @('working-combos-refined.csv', 'working-combos-bedroom.csv', 'working-combos-livingroom.csv', 'working-combos-kitchen.csv', 'working-combos-bathroom.csv', 'object_colors.csv', 'object_colors.npz', 'object_colors.receipt.json')) {
     $relative = "data/$catalog"
     $expected = $provenance.files.PSObject.Properties[$relative].Value
     $source = Join-Path $repo $relative
@@ -68,6 +68,21 @@ foreach ($catalog in @('working-combos-refined.csv', 'working-combos-bedroom.csv
     $copied = Join-Path $catalogContext $catalog
     if ((Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.sha256) {
         throw "Build-context catalog copy differs: $relative"
+    }
+}
+# The doorway assets are authored, provenance-bound additions, not inherited meshes.
+$entranceContext = Join-Path $context 'assets/entrance'
+New-Item -ItemType Directory -Path $entranceContext -Force | Out-Null
+foreach ($asset in @('hotel-corridor-door-wall.glb','interior-door-wall-2-m.glb','wooden-interior-door.glb','sources.json')) {
+    $relative = "assets/entrance/$asset"
+    $expected = $provenance.files.PSObject.Properties[$relative].Value
+    $source = Join-Path $repo $relative
+    if (-not $expected -or (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.sha256) {
+        throw "Current doorway asset differs from compiled provenance: $relative"
+    }
+    Copy-Item -LiteralPath $source -Destination $entranceContext
+    if ((Get-FileHash -LiteralPath (Join-Path $entranceContext $asset) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected.sha256) {
+        throw "Build-context doorway copy differs: $relative"
     }
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Dockerfile') -Destination $context

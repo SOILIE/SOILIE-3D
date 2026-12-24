@@ -31,14 +31,38 @@ def request_document(event):
             'sameObjectsAcrossScenes': True}
 
 
+def corrected_benchmark_manifest(base, provenance):
+    """Bind the sole replaced inherited asset while preserving every other row."""
+    required = {'data/object_colors.csv', 'data/object_colors.npz',
+                'data/object_colors.receipt.json',
+                'assets/entrance/hotel-corridor-door-wall.glb',
+                'assets/entrance/interior-door-wall-2-m.glb',
+                'assets/entrance/wooden-interior-door.glb', 'assets/entrance/sources.json'}
+    if not required <= provenance['files'].keys():
+        raise RuntimeError('Corrected research inputs missing from runtime provenance')
+    rows = [dict(row) for row in base['files']]
+    rgb_rows = [row for row in rows if row['path'] == 'data/object_colors.csv']
+    if len(rgb_rows) != 1:
+        raise RuntimeError('Expected exactly one base RGB manifest entry')
+    current = provenance['files']['data/object_colors.csv']
+    rgb_rows[0].update(bytes=current['bytes'], sha256=current['sha256'])
+    return {**base, 'files': rows}
+
+
 @lru_cache(maxsize=1)
 def verify_build_inputs():
     """Check every inherited asset and copied model input in the derived image."""
     from serverless.compiler.runtime_assets import verify, checksum
     runtime = Path(os.environ['SOILIE_RUNTIME_DIR'])
     manifest = Path('/var/task/serverless/runtime-assets.json')
-    verify(runtime, json.loads(manifest.read_text()))
     provenance = json.loads((runtime/'model-provenance.json').read_text())
+    # The original hydration manifest describes the immutable base. Its old
+    # RGB CSV is the one intentionally replaced input; every other inherited
+    # manifest row retains its original byte checks.
+    verify(runtime, corrected_benchmark_manifest(json.loads(manifest.read_text()), provenance))
+    from modules.color_sampling import compact_palette_if_present
+    if compact_palette_if_present(runtime/'data/object_colors.npz') is None:
+        raise RuntimeError('Corrected compact RGB distribution is missing')
     for relative, expected in provenance['files'].items():
         path = runtime/relative
         if not path.resolve().is_relative_to(runtime.resolve()) or checksum(path) != expected['sha256']:
