@@ -2,12 +2,41 @@
 This enumerates only seeded inventory metadata, never places or renders local rooms.
 """
 import argparse
+from functools import lru_cache
+import random
 from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
 from serverless.benchmark.review_render_candidates import POLICY,signature,density,validate
 from serverless.cloud_benchmark.authoritative import allocation,digest
+
+def metadata_selector(runtime):
+    """Compile exactly the existing eligible catalog once per room/count.
+    The original window-group choice and row choice use the same Python RNG
+    and ordering. No room placement, asset draw, or render is performed.
+    """
+    from modules import working_combos as combo
+    from serverless.common.model_runtime import ROOM_COMBINATION_FILES,validate_selection
+    runtime=Path(runtime).resolve()
+    triplets=combo._coordinate_triplets(runtime/"data"/"triplets.csv")
+    @lru_cache(maxsize=12)
+    def eligible(room,count):
+        rows=tuple(row for row in combo._read_catalog(runtime/"data"/ROOM_COMBINATION_FILES[room])
+                   if combo.counted_object_count(row)==count and combo.ordered_anchor_witnesses(row,triplets))
+        groups={value:tuple(row for row in rows if combo.window_extra_count(row)==value)
+                for value in sorted({combo.window_extra_count(row) for row in rows})}
+        if not groups:raise ValueError("No exact compatible seeded inventory")
+        return groups
+    def select(req):
+        if req.get("mode")!="room_type" or req.get("allowDuplicates") is not True:raise ValueError("Expected authoritative mixed room request")
+        groups=eligible(req["roomType"],req["objectCount"])
+        rng=random.Random(req["seed"]);counts=tuple(groups)
+        n=counts[0] if len(counts)==1 else rng.choice(counts)
+        objects=list(rng.choice(groups[n]))
+        validate_selection(req,objects)
+        return objects
+    return select
 
 def build(tasks,scenes,select,aliases,alternates=3):
     groups=Counter((s["model"],s["roomType"]) for s in scenes)
@@ -42,9 +71,8 @@ def main():
     raw=Path(a.baseline_bank).read_bytes()
     if hashlib.sha256(raw).hexdigest()!=a.baseline_sha256:raise ValueError("Frozen baseline bank digest differs")
     scenes=json.loads(raw)["scenes"];scenes=[s for s in scenes if s["model"] in ("layoutgpt","infinigen_controlled")]
-    from serverless.common.model_runtime import select_model_objects
     tasks=allocation()
-    candidates=build(tasks,scenes,lambda req:select_model_objects(a.runtime,req,0),{"nightstand":"side table"} if a.side_table_equivalence else {})
+    candidates=build(tasks,scenes,metadata_selector(a.runtime),{"nightstand":"side table"} if a.side_table_equivalence else {})
     doc={"policy":POLICY,"baselineSha256":a.baseline_sha256,"mixedAllocationSha256":digest(tasks),"candidates":candidates}
     Path(a.output).write_text(json.dumps(doc,sort_keys=True,separators=(",",":")),encoding="utf-8")
     print(json.dumps({"candidatesByPlatform":dict(Counter(t["platform"] for t in tasks if t["id"] in candidates)),"planSha256":digest(doc)}))
