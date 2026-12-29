@@ -283,6 +283,41 @@ class AuthoritativeCampaignTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'compiled provenance'):
                 runtime_snapshot(runtime, path, blender)
 
+    def test_mixed_local_snapshot_pins_model_and_later_controller(self):
+        from unittest.mock import Mock
+        runtime = self.root / 'mixed-runtime'
+        (runtime / 'modules').mkdir(parents=True)
+        (runtime / 'serverless/renderer').mkdir(parents=True)
+        model = runtime / 'modules/render.py'
+        model.write_text('# fixed model')
+        extension = runtime / 'serverless/renderer/room_fit.py'
+        extension.write_text('# fixed extension')
+        (runtime / 'package.json').write_text('{"version":"4.0.4"}')
+        old, new = 'a' * 40, 'b' * 40
+        path = runtime / 'model-provenance.json'
+        path.write_text(json.dumps({'version': '4.0.4', 'baselineCommit': old,
+            'files': {'modules/render.py': {'sha256': file_digest(model)}},
+            'extensions': {'serverless/renderer/room_fit.py': file_digest(extension)}}))
+        blender = self.root / 'blender'
+        blender.write_bytes(b'fixed executable')
+        def snapshot(ancestor=0):
+            with patch('serverless.cloud_benchmark.authoritative.subprocess.run',
+                       side_effect=[Mock(stdout=new+'\n'), Mock(returncode=ancestor)]):
+                with patch('serverless.cloud_benchmark.authoritative.hardware_snapshot', return_value={}):
+                    return runtime_snapshot(runtime, path, blender, mixed_local_half=True)
+        result = snapshot()
+        self.assertEqual(old, result['sourceCommit'])
+        self.assertEqual(new, result['executionCommit'])
+        with self.assertRaisesRegex(ValueError, 'not an ancestor'):
+            snapshot(1)
+        extension.write_text('# altered')
+        with self.assertRaisesRegex(ValueError, 'extension differs'):
+            snapshot()
+        extension.write_text('# fixed extension')
+        model.write_text('# altered')
+        with self.assertRaisesRegex(ValueError, 'compiled provenance'):
+            snapshot()
+
     def test_lambda_configuration_must_match_all_frozen_limits(self):
         from unittest.mock import Mock
         session = Mock()

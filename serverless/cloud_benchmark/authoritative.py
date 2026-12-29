@@ -164,12 +164,25 @@ def hardware_snapshot():
             'availableCPUs': len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count()}
 
 
-def runtime_snapshot(runtime, provenance_path, blender):
+def runtime_snapshot(runtime, provenance_path, blender, *, mixed_local_half=False):
     provenance = read(provenance_path)
     package = read(runtime / 'package.json')
     source_commit = subprocess.run(['git', '-C', str(runtime), 'rev-parse', 'HEAD'],
                                    check=True, capture_output=True, text=True).stdout.strip()
-    if source_commit != provenance['baselineCommit'] or package['version'] != provenance['version']:
+    # A mixed local half may use a later controller, but only the unchanged,
+    # frozen scientific model. freeze/validate_local bind its original Lambda
+    # snapshot; retain the actual controller commit and every execution hash.
+    historical_model = source_commit != provenance['baselineCommit'] and mixed_local_half
+    if historical_model:
+        model_commit = provenance['baselineCommit']
+        if (not re.fullmatch(r'[a-f0-9]{40}', model_commit)
+                or subprocess.run(['git', '-C', str(runtime), 'merge-base', '--is-ancestor',
+                                   model_commit, source_commit], capture_output=True).returncode != 0):
+            raise ValueError('Frozen model commit is not an ancestor of the controller')
+        extension = runtime / 'serverless/renderer/room_fit.py'
+        if file_digest(extension) != provenance['extensions']['serverless/renderer/room_fit.py']:
+            raise ValueError('Optional room-fit extension differs from frozen model')
+    if (source_commit != provenance['baselineCommit'] and not historical_model) or package['version'] != provenance['version']:
         raise ValueError('Current repository commit/package version differs from compiled provenance')
     loaded = runtime / 'model-provenance.json'
     if not loaded.exists():
@@ -196,6 +209,7 @@ def runtime_snapshot(runtime, provenance_path, blender):
             dependencies[name] = None
     return {'provenanceSha256': file_digest(provenance_path), 'version': provenance['version'],
             'sourceCommit': provenance['baselineCommit'], 'files': files,
+            **({'executionCommit': source_commit} if mixed_local_half else {}),
             'executionFiles': execution, 'blenderSha256': file_digest(blender),
             'packageSha256': file_digest(runtime / 'package.json'), 'pythonVersion': platform.python_version(),
             'dependencies': dependencies, 'localHardware': hardware_snapshot()}
@@ -279,7 +293,7 @@ def load_plan(root, verify_runtime=True):
                            or config.get('objectCountPolicy') != OBJECT_COUNT_POLICY):
         raise ValueError('Object-count semantics changed; qualify and freeze a new campaign')
     if verify_runtime and runtime_snapshot(Path(config['runtime']), Path(config['provenance']),
-                                          Path(config['blender'])) != config['runtimeSnapshot']:
+                                          Path(config['blender']), **({'mixed_local_half': True} if plan.get('mixedAllocationSha256') else {})) != config['runtimeSnapshot']:
         raise ValueError('Execution code, data, assets, Python or Blender changed; start a new campaign')
     return plan
 
@@ -306,7 +320,8 @@ def prepare(args):
             raise ValueError('Local qualification cannot replace mixed-platform pilot/parity gates')
         versioned_function(args.function)
     args.root.mkdir(parents=True, exist_ok=True)
-    snapshot = runtime_snapshot(args.runtime, args.provenance, args.blender)
+    snapshot = runtime_snapshot(args.runtime, args.provenance, args.blender,
+                                **({'mixed_local_half': True} if mixed_local_half else {}))
     source_audit = passed_gate(args.source_audit, snapshot['provenanceSha256'], 'Source audit', SOURCE_CHECKS)
     configuration = {'runtime': str(args.runtime.resolve()), 'provenance': str(args.provenance.resolve()),
                      'blender': str(args.blender.resolve()), 'runtimeSnapshot': snapshot,
@@ -427,8 +442,11 @@ def validate_artifact(row, task, plan):
     verify_execution_log(row.get('executionLog'))
     expected = plan['configuration']['runtimeSnapshot']
     implementation = row.get('implementation', {})
+    execution_commit = expected['sourceCommit']
+    if local_r2_evidence.selected(plan) and task.get('platform') == 'local':
+        execution_commit = expected.get('executionCommit', execution_commit)
     if (implementation.get('modelVersion') != expected['version']
-            or implementation.get('sourceCommit') != expected['sourceCommit']
+            or implementation.get('sourceCommit') != execution_commit
             or implementation.get('renderSha256') != expected['files']['modules/render.py']):
         raise ValueError('Artifact implementation differs from the frozen runtime')
     if row['status'] == 'complete':
