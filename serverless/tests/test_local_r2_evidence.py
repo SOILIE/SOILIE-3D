@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from serverless.cloud_benchmark import local_r2_evidence as archive
 from serverless.cloud_benchmark.evidence_store import archive_attempt, load_artifact, recover_artifact_identity
@@ -50,6 +51,19 @@ class LocalR2Tests(unittest.TestCase):
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes(self.raw)
         self.storage = Storage()
+
+    def test_personal_binding_and_legacy_dispatch_refusal(self):
+        self.assertEqual('soilie3d-research-checkpoints', archive.bucket_for(self.plan))
+        args = SimpleNamespace(r2_credential_file=Path('personal.json'))
+        with patch('serverless.cloud_benchmark.local_candidate_plan.validate_local'), patch(
+                'serverless.cloud_benchmark.research_storage.personal_archive_client',
+                return_value=self.storage) as personal:
+            self.assertIs(self.storage, local_archive_client(args, self.plan))
+            personal.assert_called_once_with(args.r2_credential_file)
+            self.plan['configuration']['privateR2Local'] = dict(archive.LEGACY_CONFIG)
+            with self.assertRaisesRegex(ValueError, 'Legacy HMS'):
+                local_archive_client(args, self.plan)
+            self.assertEqual(1, personal.call_count)
 
     def test_original_private_roundtrip_and_crash_recovery(self):
         key = archive.key_for(self.plan, self.attempt)

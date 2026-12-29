@@ -648,8 +648,10 @@ def local_archive_client(args, plan):
         raise ValueError('Mixed local half requires the frozen private R2 archive and existing credential file before dispatch')
     from serverless.cloud_benchmark.local_candidate_plan import validate_local
     validate_local(plan)
-    from serverless.cloud_benchmark.r2_direct_client import client
-    return client(args.r2_credential_file)
+    if plan['configuration']['privateR2Local'] != local_r2_evidence.CONFIG:
+        raise ValueError('Legacy HMS local archive is not authorized for dispatch; freeze a new personal archive plan')
+    from serverless.cloud_benchmark.research_storage import personal_archive_client
+    return personal_archive_client(args.r2_credential_file)
 
 
 def local_run(args, plan):

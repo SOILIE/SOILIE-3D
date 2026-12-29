@@ -9,7 +9,7 @@ import zipfile
 from serverless.benchmark.render_checkpoint import canonical_hash, layout_evidence
 from serverless.benchmark.review_render_candidates import eligible, decisions_equivalent
 from serverless.cloud_benchmark.checkpoint import write_json
-from serverless.cloud_benchmark.local_r2_evidence import key_for, R2_BUCKET
+from serverless.cloud_benchmark.local_r2_evidence import key_for, bucket_for
 
 
 REQUIRED = ("placed-scene.blend", "placed-scene.json", "request.json", "selection.json",
@@ -73,9 +73,9 @@ def archive_key(plan, attempt):
 
 def verify_remote(storage, plan, attempt, row, receipt):
     if (not receipt or receipt["key"] != archive_key(plan, attempt)
-            or receipt["bucket"] != R2_BUCKET):
+            or receipt["bucket"] != bucket_for(plan)):
         raise ValueError("Native checkpoint storage identity differs")
-    response = storage.get_object(Bucket=R2_BUCKET, Key=receipt["key"])
+    response = storage.get_object(Bucket=bucket_for(plan), Key=receipt["key"])
     stream = response["Body"]
     try:
         with tempfile.SpooledTemporaryFile(max_size=32*1024*1024) as archive:
@@ -120,11 +120,11 @@ def archive_candidate(root, plan, attempt, row, storage):
                 z.writestr(zipfile.ZipInfo("bundle-manifest.json", (1980,1,1,0,0,0)), json.dumps(manifest,separators=(",",":")))
             archive.seek(0)
             sha, size = stream_digest(archive)
-            receipt = {"key":key, "bucket":R2_BUCKET, "sha256":sha, "bytes":size, "files":manifest}
+            receipt = {"key":key, "bucket":bucket_for(plan), "sha256":sha, "bytes":size, "files":manifest}
             verify_raw_bundle(archive, row, attempt["request"], receipt)
             archive.seek(0)
             try:
-                storage.put_object(Bucket=R2_BUCKET, Key=key, Body=archive,
+                storage.put_object(Bucket=bucket_for(plan), Key=key, Body=archive,
                                    ContentType="application/zip", IfNoneMatch="*")
             except Exception as exc:
                 if getattr(exc,"response",{}).get("Error",{}).get("Code") not in ("412","PreconditionFailed"):

@@ -68,6 +68,10 @@ def r2_client():
         secret = os.environ.get('SOILIE_R2_SECRET_ACCESS_KEY')
     if not access or not secret:
         raise ValueError('Explicit R2 credentials are required')
+    return ResearchR2(_raw_r2_client(access, secret))
+
+
+def _raw_r2_client(access, secret):
     # Do not fall back to AWS profiles, environment credentials or metadata.
     session = botocore.session.Session()
     session.set_config_variable('profile', 'default')
@@ -80,7 +84,12 @@ def r2_client():
         aws_access_key_id=access, aws_secret_access_key=secret,
         config=Config(signature_version='s3v4', s3={'addressing_style': 'path'},
                       request_checksum_calculation='when_required', response_checksum_validation='when_required'))
-    return ResearchR2(client)
+    return client
+
+
+def personal_archive_client(path):
+    """Explicitly bind a direct private archive to the personal account."""
+    return _raw_r2_client(*credentials_from_file(path))
 
 
 def credentials_from_file(path):

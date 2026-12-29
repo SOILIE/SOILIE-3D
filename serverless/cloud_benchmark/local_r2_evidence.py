@@ -10,22 +10,31 @@ from pathlib import Path
 import re
 
 from serverless.cloud_benchmark.checkpoint import write_json
-from serverless.cloud_benchmark.r2_direct_contract import PREFIX, R2_BUCKET
+from serverless.cloud_benchmark.r2_direct_contract import PREFIX, R2_BUCKET as HMS_R2_BUCKET
+from serverless.cloud_benchmark.research_storage import ENDPOINT
 
 
-CONFIG = {"provider": "cloudflare-r2", "bucket": R2_BUCKET,
-          "prefix": PREFIX + "/local-primary/", "policy": "immutable-local-original-v1"}
+R2_BUCKET = "soilie3d-research-checkpoints"
+LEGACY_CONFIG = {"provider": "cloudflare-r2", "bucket": HMS_R2_BUCKET,
+                 "prefix": PREFIX + "/local-primary/", "policy": "immutable-local-original-v1"}
+CONFIG = {**LEGACY_CONFIG, "bucket": R2_BUCKET, "endpoint": ENDPOINT}
 
 
 def selected(plan):
     value = plan["configuration"].get("privateR2Local")
     if value is None:
         return False
-    if (value != CONFIG or not plan.get("mixedAllocationSha256")
+    if (value not in (CONFIG, LEGACY_CONFIG) or not plan.get("mixedAllocationSha256")
             or plan.get("platforms") != ["local"] or plan.get("phase") != "authoritative"
             or plan["configuration"].get("outputArchive") is not None):
         raise ValueError("Invalid private mixed-local R2 archive configuration")
     return True
+
+
+def bucket_for(plan):
+    if not selected(plan):
+        raise ValueError("Private local archive was not frozen")
+    return plan["configuration"]["privateR2Local"]["bucket"]
 
 
 def key_for(plan, attempt):
@@ -38,7 +47,7 @@ def key_for(plan, attempt):
             or attempt["planSha256"] != plan["planSha256"]
             or type(attempt["attempt"]) is not int or attempt["attempt"] != 1):
         raise ValueError("Invalid original local receipt identity")
-    return CONFIG["prefix"] + plan["planSha256"] + "/" + identity + "/" + sha + ".json"
+    return plan["configuration"]["privateR2Local"]["prefix"] + plan["planSha256"] + "/" + identity + "/" + sha + ".json"
 
 
 def artifact_path(root, attempt):
@@ -54,17 +63,17 @@ def verified_receipt(path, plan, attempt):
     receipt = json.loads(path.with_name(path.name + ".remote.json").read_bytes())
     item = receipt["privateArtifact"]
     if (receipt.get("schemaVersion") != 1 or receipt.get("publicArtifacts") != []
-            or item["bucket"] != R2_BUCKET or item["key"] != key_for(plan, attempt)
+            or item["bucket"] != bucket_for(plan) or item["key"] != key_for(plan, attempt)
             or item["sha256"] != attempt["sha256"]
             or type(item["bytes"]) is not int or item["bytes"] < 1):
         raise ValueError("Remote local receipt differs from frozen original")
     return receipt
 
 
-def readback(storage, key):
+def readback(storage, key, plan):
     if storage is None:
         raise ValueError("Existing private research R2 storage client required")
-    response = storage.get_object(Bucket=R2_BUCKET, Key=key)
+    response = storage.get_object(Bucket=bucket_for(plan), Key=key)
     body = response["Body"]
     try:
         return body.read()
@@ -81,7 +90,7 @@ def load(root, attempt, plan, storage):
         receipt = verified_receipt(path, plan, attempt)["privateArtifact"]
         if attempt.get("remoteEvidence") and attempt["remoteEvidence"] != {"artifact": receipt}:
             raise ValueError("Ledger does not match the original archival receipt")
-        raw = readback(storage, key)
+        raw = readback(storage, key, plan)
         if len(raw) != receipt["bytes"]:
             raise ValueError("Archived local scene size changed")
     if hashlib.sha256(raw).hexdigest() != attempt["sha256"]:
@@ -116,16 +125,16 @@ def archive(root, attempt, plan, storage):
         if storage is None:
             raise ValueError("Existing private research R2 storage client required")
         try:
-            storage.put_object(Bucket=R2_BUCKET, Key=key, Body=raw, ContentType="application/json",
+            storage.put_object(Bucket=bucket_for(plan), Key=key, Body=raw, ContentType="application/json",
                                IfNoneMatch="*")
         except Exception as exc:
             code = getattr(exc, "response", {}).get("Error", {}).get("Code")
             if code not in ("412", "PreconditionFailed"):
                 raise
-        if readback(storage, key) != raw:
+        if readback(storage, key, plan) != raw:
             raise ValueError("Immutable R2 local scene differs from original")
         receipt = {"schemaVersion": 1, "privateArtifact": {
-            "bucket": R2_BUCKET, "key": key, "sha256": attempt["sha256"], "bytes": len(raw)},
+            "bucket": bucket_for(plan), "key": key, "sha256": attempt["sha256"], "bytes": len(raw)},
             "publicArtifacts": []}
         write_json(path.with_name(path.name + ".remote.json"), receipt)
         if path.read_bytes() != raw:
