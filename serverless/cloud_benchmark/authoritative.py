@@ -256,6 +256,17 @@ def process_alive(pid):
         ctypes.windll.kernel32.CloseHandle(handle)
 
 
+def same_local_runtime(expected, actual):
+    """Permit one WSL RAM-accounting page of drift, not a hardware change."""
+    if expected == actual:
+        return True
+    a, b = expected.get('localHardware', {}), actual.get('localHardware', {})
+    x, y = a.get('memoryBytes'), b.get('memoryBytes')
+    return (a.get('system') == b.get('system') == 'Linux' and
+            type(x) is int and type(y) is int and abs(x - y) <= 4096 and
+            {**expected, 'localHardware': {**a, 'memoryBytes': y}} == actual)
+
+
 def load_plan(root, verify_runtime=True):
     plan = read(root / 'plan.json')
     if plan.get('schemaVersion') != 1 or plan.get('planSha256') != digest({
@@ -292,9 +303,13 @@ def load_plan(root, verify_runtime=True):
     if verify_runtime and (config.get('objectCountDefinition') != OBJECT_COUNT_DEFINITION
                            or config.get('objectCountPolicy') != OBJECT_COUNT_POLICY):
         raise ValueError('Object-count semantics changed; qualify and freeze a new campaign')
-    if verify_runtime and runtime_snapshot(Path(config['runtime']), Path(config['provenance']),
-                                          Path(config['blender']), **({'mixed_local_half': True} if plan.get('mixedAllocationSha256') else {})) != config['runtimeSnapshot']:
-        raise ValueError('Execution code, data, assets, Python or Blender changed; start a new campaign')
+    if verify_runtime:
+        actual = runtime_snapshot(Path(config['runtime']), Path(config['provenance']),
+                                  Path(config['blender']), **({'mixed_local_half': True} if plan.get('mixedAllocationSha256') else {}))
+        expected = config['runtimeSnapshot']
+        matched = (same_local_runtime(expected, actual) if plan.get('mixedAllocationSha256') else expected == actual)
+        if not matched:
+            raise ValueError('Execution code, data, assets, Python, Blender or effective hardware changed; inspect before resuming')
     return plan
 
 
@@ -665,7 +680,8 @@ def local_run(args, plan):
     path = args.root / 'local-ledger.json'
     if path.exists():
         ledger['sessions'] = read(path).get('sessions', [])
-    session = {'startedAt': datetime.now(UTC).isoformat(), 'workers': 6, 'blenderThreads': 1}
+    session = {'startedAt': datetime.now(UTC).isoformat(), 'workers': 6, 'blenderThreads': 1,
+               'hardwareSnapshot': hardware_snapshot()}
     ledger['sessions'].append(session)
     active, dispatched = {}, 0
     stopping = False

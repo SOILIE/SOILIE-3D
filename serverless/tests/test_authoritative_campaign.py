@@ -318,6 +318,22 @@ class AuthoritativeCampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'compiled provenance'):
             snapshot()
 
+    def test_local_pause_resume_only_allows_one_linux_memory_page(self):
+        from serverless.cloud_benchmark.authoritative import same_local_runtime
+        expected = {'executionCommit': 'a', 'localHardware': {'system': 'Linux', 'logicalCPUs': 8, 'memoryBytes': 10**10}}
+        actual = deepcopy(expected)
+        self.assertTrue(same_local_runtime(expected, actual))
+        actual['localHardware']['memoryBytes'] += 4096
+        self.assertTrue(same_local_runtime(expected, actual))
+        actual['localHardware']['logicalCPUs'] = 7
+        self.assertFalse(same_local_runtime(expected, actual))
+        actual = deepcopy(expected)
+        actual['localHardware']['memoryBytes'] += 8192
+        self.assertFalse(same_local_runtime(expected, actual))
+        actual = deepcopy(expected)
+        actual['executionCommit'] = 'b'
+        self.assertFalse(same_local_runtime(expected, actual))
+
     def test_mixed_local_finalization_and_reconcile_bind_frozen_execution_commit(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
