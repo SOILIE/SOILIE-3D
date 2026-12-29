@@ -622,7 +622,10 @@ def finish_local(root, plan, attempt, returncode, *, client=None):
     if not path.exists() and not recover_artifact_identity(root, attempt, plan, path):
         attempt.update(status='failed', error=f'Worker exited {returncode} without terminal evidence')
         return
-    task = {'request': attempt['request']}
+    task = next((task for task in plan['requests']
+                 if task['platform'] == 'local' and task['id'] == attempt['requestId']), None)
+    if task is None or task['request'] != attempt['request']:
+        raise ValueError('Attempt ledger contains an unallocated local request')
     if path.exists():
         attempt.update(artifact=path.relative_to(root).as_posix(), sha256=file_digest(path))
     row = validate_artifact(load_artifact(root, attempt, plan, client=client), task, plan)

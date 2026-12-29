@@ -318,6 +318,56 @@ class AuthoritativeCampaignTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'compiled provenance'):
             snapshot()
 
+    def test_mixed_local_finalization_and_reconcile_bind_frozen_execution_commit(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from serverless.cloud_benchmark.authoritative import finish_local, reconcile
+        from serverless.cloud_benchmark.local_r2_evidence import CONFIG
+
+        plan = self.plan('authoritative')
+        plan.update(platforms=['local'], mixedAllocationSha256='mixed', planSha256='a' * 64)
+        plan['requests'] = [task for task in plan['requests'] if task['platform'] == 'local'][:3]
+        plan['configuration']['privateR2Local'] = dict(CONFIG)
+        plan['configuration']['runtimeSnapshot']['executionCommit'] = 'later'
+        storage = Mock()
+        prefix = 'serverless.cloud_benchmark.authoritative.'
+        def write_attempt(task, stamp):
+            attempt = next_attempt(self.root, plan, task, [])
+            artifact = self.artifact(task)
+            artifact['implementation']['sourceCommit'] = stamp
+            (self.root / attempt['directory'] / 'attempt-00000.json').write_text(json.dumps(artifact))
+            return attempt
+
+        with patch(prefix + 'archive_attempt') as archive, patch(
+                'serverless.cloud_benchmark.local_render_evidence.archive_candidate') as candidate:
+            accepted = write_attempt(plan['requests'][0], 'later')
+            finish_local(self.root, plan, accepted, 0, client=storage)
+            self.assertEqual('complete', accepted['status'])
+            archive.assert_called_once_with(self.root, accepted, plan, client=storage)
+            candidate.assert_called_once()
+            wrong = write_attempt(plan['requests'][1], 'source')
+            with self.assertRaisesRegex(ValueError, 'implementation differs'):
+                finish_local(self.root, plan, wrong, 0, client=storage)
+            self.assertEqual(1, archive.call_count)
+            self.assertEqual(1, candidate.call_count)
+            unknown = write_attempt(plan['requests'][2], 'later')
+            unknown['status'] = 'unknown'
+            bad_request = deepcopy(unknown)
+            bad_request['request']['seed'] += 1
+            with self.assertRaisesRegex(ValueError, 'unallocated local request'):
+                finish_local(self.root, plan, bad_request, 0, client=storage)
+            (self.root / 'local-ledger.json').write_text(json.dumps({
+                'planSha256': plan['planSha256'], 'attempts': [unknown], 'sessions': []}))
+            with patch(prefix + 'local_archive_client', return_value=storage), patch(
+                    prefix + 'campaign_status', return_value={}):
+                reconcile(SimpleNamespace(root=self.root, platform='local'), plan)
+            recovered = json.loads((self.root / 'local-ledger.json').read_text())['attempts'][0]
+            self.assertEqual('complete', recovered['status'])
+            self.assertIn('reconciledAt', recovered)
+            self.assertEqual(2, archive.call_count)
+            self.assertEqual(2, candidate.call_count)
+
+
     def test_lambda_configuration_must_match_all_frozen_limits(self):
         from unittest.mock import Mock
         session = Mock()
